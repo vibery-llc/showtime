@@ -1,0 +1,455 @@
+<!doctype html>
+<!-- Streamer Kit: Kit controls, a custom browser dock for OBS. Edits the words on the kit's pages by
+     rewriting their page addresses over OBS's own WebSocket server (Tools > WebSocket Server Settings).
+     No plugin. The password stays in this dock's local storage on this machine. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kit controls</title>
+<style>
+  /* Hope Digital Missions' navy and gold, as in kit.css. */
+  :root { --ground: #0c1f44; --raised: #16294f; --ink: #fbf8f1; --ink-soft: #c3cadb; --brand: #dfb762; --on-brand: #10254b; --line: #ffffff26; --bad: #ff8a80; color-scheme: dark; }
+  @font-face { font-family: "Hanken Grotesk"; src: url(fonts/HankenGrotesk.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--ground); color: var(--ink); font: 14px/1.4 "Hanken Grotesk", system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.on { background: var(--brand); }
+  #status { color: var(--ink-soft); font-size: 12px; margin: 0 0 12px; }
+  details { background: var(--raised); border-radius: 10px; margin: 0 0 8px; padding: 0 12px; }
+  summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+  details[open] { padding-bottom: 12px; }
+  label { display: block; margin: 8px 0 0; color: var(--ink-soft); font-size: 12px; }
+  input, select, textarea { width: 100%; margin-top: 4px; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); color: var(--ink); font: inherit; }
+  textarea { resize: vertical; min-height: 54px; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  button { margin-top: 10px; padding: 7px 14px; border: 0; border-radius: 6px; background: var(--brand); color: var(--on-brand); font: inherit; font-weight: 700; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--ink-soft); border: 1px solid var(--line); font-weight: 500; }
+  .hint { color: var(--ink-soft); font-size: 12px; margin: 6px 0 0; }
+  .saved { color: var(--brand); font-size: 12px; margin-left: 8px; }
+  .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 0 0 12px; }
+  .scenes button, button.goto { margin: 0; padding: 8px 6px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); font-weight: 600; font-size: 12px; line-height: 1.2; }
+  .scenes button.live { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+  .scenes button.preview { border-color: var(--brand); }
+  button.goto { margin: 10px 0 0 8px; font-weight: 500; }
+  .scenes button:disabled, button.goto:disabled { opacity: 0.4; cursor: default; }
+</style>
+<body>
+<h1><span class="dot" id="dot"></span>Kit controls</h1>
+<p id="status">Not connected to OBS.</p>
+<!-- Scene shortcuts. With Studio Mode on they set Preview, and Take sends it live, like the kit's hotkeys. -->
+<div class="scenes" id="scenes"></div>
+
+<details id="connect">
+  <summary>Connect to OBS</summary>
+  <p class="hint">In OBS: Tools → WebSocket Server Settings → Enable WebSocket server. Copy the port and password from Show Connect Info.</p>
+  <div class="row">
+    <label>Port<input id="port" value="4455" inputmode="numeric"></label>
+    <label>Password<input id="password" type="password" autocomplete="off"></label>
+  </div>
+  <button id="go">Connect</button>
+</details>
+
+<div id="sections"></div>
+
+<script src="../../kit.config.js"></script>
+<!-- Made by tools/install.py; missing until the kit is installed, which is fine. -->
+<script src="media/connection.js" onerror="this.remove()"></script>
+<script>
+(function () {
+  // Each section edits address options on one or more kit pages. A field with several sources
+  // writes the same value to each (the show title goes on Starting Soon and Host).
+  var SECTIONS = [
+    { title: 'Show', open: true, fields: [
+      { label: 'Show title', param: 'title', sources: ['Starting Soon page', 'Host page'] },
+    ] },
+    { title: 'Camera', scene: 'Camera', camera: true, fields: [] },
+    { title: 'Starting Soon', scene: 'Starting Soon', fields: [
+      { label: 'Small heading', param: 'eyebrow', sources: ['Starting Soon page'] },
+      { label: 'Line under the title', param: 'note', sources: ['Starting Soon page'], long: true },
+      { label: 'Countdown minutes', param: 'minutes', sources: ['Starting Soon page'], hint: 'Counts down from when you press Save. Leave empty to use the start time instead.' },
+      { label: 'Or start time (24-hour, like 19:30)', param: 'until', sources: ['Starting Soon page'] },
+      { label: 'GIF when it reaches "Soon" (file in pages/media, or an address)', param: 'soon_gif', sources: ['Starting Soon page', 'Break page'], hint: 'Empty uses media/soon.gif if you have put one there.' },
+    ] },
+    { title: 'Watch / Discuss', scene: 'Watch / Discuss', fields: [
+      { label: 'Small heading under the camera', param: 'meta', sources: ['Watch / Discuss page'] },
+      { label: 'Clip title', param: 'title', sources: ['Watch / Discuss page'] },
+      { label: 'Where it is from', param: 'ref', sources: ['Watch / Discuss page'] },
+      { label: 'Heading above the question', param: 'step', sources: ['Watch / Discuss page'] },
+      { label: 'Question on screen', param: 'question', sources: ['Watch / Discuss page', 'LT: Prompt page'], long: true, hint: 'Also shown by the Prompt overlay.' },
+    ] },
+    { title: 'Lower thirds', fields: [
+      { label: 'Host name', param: 'name', sources: ['LT: Host page'] },
+      { label: 'Host line', param: 'title', sources: ['LT: Host page'] },
+      { label: 'Guest name', param: 'name', sources: ['LT: Guest page'] },
+      { label: 'Guest line', param: 'title', sources: ['LT: Guest page'] },
+    ] },
+    { title: 'Alert', fields: [
+      { label: 'Kind', param: 'kind', sources: ['LT: Alert page'], options: ['joined', 'prayer', 'gift'] },
+      { label: 'Name', param: 'name', sources: ['LT: Alert page'] },
+      { label: 'Message', param: 'message', sources: ['LT: Alert page'], long: true },
+    ] },
+    { title: 'Run sheet', fields: [
+      { label: 'Parts, separated by |', param: 'items', sources: ['LT: Run sheet page'] },
+      { label: 'Current part (1 is the first)', param: 'current', sources: ['LT: Run sheet page'] },
+    ] },
+    { title: 'Gameplay', scene: 'Gameplay', fields: [
+      { label: 'Tag', param: 'title', sources: ['Gameplay page'] },
+    ] },
+    { title: 'Screen Share', scene: 'Screen Share', fields: [
+      { label: 'Tag', param: 'title', sources: ['Screen Share page'] },
+      { label: 'Small heading under the camera', param: 'eyebrow', sources: ['Screen Share page'] },
+      { label: 'What is on screen', param: 'note', sources: ['Screen Share page'] },
+    ] },
+    { title: 'Break', scene: 'Break', fields: [
+      { label: 'Title', param: 'title', sources: ['Break page'] },
+      { label: 'Line under the title', param: 'note', sources: ['Break page'], long: true },
+      { label: 'Countdown minutes', param: 'minutes', sources: ['Break page'] },
+    ] },
+    { title: 'Closing', scene: 'Closing', fields: [
+      { label: 'Title', param: 'title', sources: ['Closing page'] },
+      { label: 'Next step', param: 'step', sources: ['Closing page'], long: true },
+      { label: 'Link', param: 'link', sources: ['Closing page'] },
+    ] },
+  ];
+  // Shortcut buttons, in run order. Safe Scene last, as on the Stream Deck. This list is used while
+  // the kit's server (tools/remote.py) is not running. While it is, the buttons come from its key
+  // list, the one the phone remote has: these scenes, then the show file's own (see drawScenes).
+  var SCENES = ['Starting Soon', 'Host', 'Watch / Discuss', 'Gameplay', 'Screen Share', 'Break', 'Closing', 'Safe Scene'];
+  document.documentElement.dataset.look = 'hope';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k) { try { return localStorage.getItem('kit-controls:' + k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem('kit-controls:' + k, v); } catch (e) {} },
+  };
+
+  // ---- OBS WebSocket (protocol 5) ----
+  var ws = null, nextId = 0, waiting = {};
+  function sha256b64(text) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) {
+      return btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+    });
+  }
+  function call(requestType, requestData) {
+    return new Promise(function (resolve) {
+      var requestId = String(++nextId);
+      waiting[requestId] = resolve;
+      ws.send(JSON.stringify({ op: 6, d: { requestType: requestType, requestId: requestId, requestData: requestData || {} } }));
+    });
+  }
+  function setStatus(text, on) { $('status').textContent = text; $('dot').classList.toggle('on', !!on); }
+  function connect() {
+    var port = $('port').value.trim() || '4455', password = $('password').value;
+    store.set('port', port); store.set('password', password);
+    if (ws) ws.close();
+    setStatus('Connecting…');
+    ws = new WebSocket('ws://127.0.0.1:' + port);
+    ws.onmessage = function (event) {
+      var m = JSON.parse(event.data);
+      if (m.op === 0) {
+        var auth = m.d.authentication;
+        if (!auth) return ws.send(JSON.stringify({ op: 1, d: { rpcVersion: 1 } }));
+        sha256b64(password + auth.salt).then(function (secret) { return sha256b64(secret + auth.challenge); })
+          .then(function (key) { ws.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, authentication: key } })); });
+      } else if (m.op === 2) {
+        setStatus('Connected to OBS.', true);
+        $('connect').open = false;
+        load();
+        loadScenes();
+      } else if (m.op === 5) {
+        var d = m.d.eventData || {};
+        if (m.d.eventType === 'CurrentProgramSceneChanged') scene.live = d.sceneName;
+        else if (m.d.eventType === 'CurrentPreviewSceneChanged') scene.preview = d.sceneName;
+        else if (m.d.eventType === 'StudioModeStateChanged') { scene.studio = d.studioModeEnabled; if (!scene.studio) scene.preview = null; }
+        // A scene was added, removed or renamed, as when build_obs adds one: ask again which scenes OBS has, so its button works.
+        else if (/^Scene(ListChanged|Created|Removed|NameChanged)$/.test(m.d.eventType)) return loadScenes();
+        else return;
+        markScenes();
+      } else if (m.op === 7 && waiting[m.d.requestId]) {
+        waiting[m.d.requestId](m.d); delete waiting[m.d.requestId];
+      }
+    };
+    ws.onclose = function (event) {
+      setStatus(event.code === 4009 ? 'Wrong password. Check Tools → WebSocket Server Settings → Show Connect Info.' : 'Not connected to OBS. Is the WebSocket server on?');
+      $('connect').open = true;
+      markScenes();
+    };
+  }
+
+  // ---- Camera ----
+  // The kit cannot ship a camera source: its kind and device differ by computer. The dock makes
+  // one in the Camera scene with this computer's kind, and fits it to fill the scene.
+  var CAMERA_KINDS = [  // [input kind, the setting that names the device], first one OBS has wins
+    ['dshow_input', 'video_device_id'],         // Windows
+    ['macos-avcapture', 'device'],              // macOS, OBS 30 and later
+    ['av_capture_input_v2', 'device'],
+    ['av_capture_input', 'device'],
+    ['v4l2_input', 'device_id'],                // Linux
+  ];
+  var KIT_CAMERA = 'Kit camera';
+  var camera = { name: null, kind: null, prop: null };
+  function findCameraInput() {
+    return Promise.all([call('GetInputKindList', { unversioned: false }), call('GetSceneItemList', { sceneName: 'Camera' })]).then(function (r) {
+      var kinds = r[0].responseData.inputKinds;
+      var pickKind = CAMERA_KINDS.filter(function (k) { return kinds.indexOf(k[0]) >= 0; })[0];
+      var items = r[1].requestStatus.result ? r[1].responseData.sceneItems : null;
+      if (!items) throw new Error('This OBS has no Camera scene. Import the kit collection first.');
+      var known = CAMERA_KINDS.map(function (k) { return k[0]; });
+      var found = items.filter(function (i) { return known.indexOf(i.inputKind) >= 0; }).pop();
+      if (found) {
+        camera.name = found.sourceName; camera.kind = found.inputKind;
+        camera.prop = CAMERA_KINDS.filter(function (k) { return k[0] === found.inputKind; })[0][1];
+        return;
+      }
+      if (!pickKind) throw new Error('OBS here offers no camera source the kit knows.');
+      camera.name = KIT_CAMERA; camera.kind = pickKind[0]; camera.prop = pickKind[1];
+      return call('CreateInput', { sceneName: 'Camera', inputName: KIT_CAMERA, inputKind: pickKind[0], inputSettings: {} }).then(fitCamera);
+    });
+  }
+  function fitCamera() {
+    // Above the "Your camera goes here" card, filling the 1920 x 1080 scene with no bars.
+    return call('GetSceneItemId', { sceneName: 'Camera', sourceName: camera.name }).then(function (r) {
+      var id = r.responseData.sceneItemId;
+      return call('GetSceneItemList', { sceneName: 'Camera' }).then(function (list) {
+        return Promise.all([
+          call('SetSceneItemTransform', { sceneName: 'Camera', sceneItemId: id, sceneItemTransform: {
+            positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsAlignment: 0,
+            boundsWidth: 1920, boundsHeight: 1080, cropToBounds: true } }),
+          call('SetSceneItemIndex', { sceneName: 'Camera', sceneItemId: id, sceneItemIndex: list.responseData.sceneItems.length - 1 }),
+          call('SetSceneItemEnabled', { sceneName: 'Camera', sceneItemId: id, sceneItemEnabled: true }),
+        ]);
+      });
+    });
+  }
+  function findCameras() {
+    var pick = $('camera'), hint = $('camera-hint');
+    hint.textContent = 'Looking…';
+    findCameraInput().then(function () {
+      return Promise.all([
+        call('GetInputPropertiesListPropertyItems', { inputName: camera.name, propertyName: camera.prop }),
+        call('GetInputSettings', { inputName: camera.name }),
+      ]);
+    }).then(function (r) {
+      var current = r[1].responseData.inputSettings[camera.prop] || '';
+      pick.innerHTML = '';
+      (r[0].responseData.propertyItems || []).filter(function (i) { return i.itemValue; }).forEach(function (i) {
+        var virtual = /OBS Virtual Camera/i.test(i.itemName);
+        pick.add(new Option(i.itemName + (virtual ? " (OBS's own output, not a camera)" : ''), i.itemValue));
+      });
+      var none = !pick.options.length;
+      // With no camera set yet, say so, rather than showing the first one as if it were chosen.
+      if (!current && !none) pick.add(new Option('Choose a camera…', ''), 0);
+      pick.value = current;
+      var virtualNow = /OBS Virtual Camera/i.test(current);
+      hint.textContent = none ? 'OBS sees no cameras. Plug one in and press Find cameras again.'
+        : virtualNow ? 'Now set to OBS Virtual Camera, which only shows the OBS logo. Choose your real camera.'
+        : current ? 'Every scene uses this camera. Choose another to switch.'
+        : 'Choose a camera. Every scene uses it.';
+    }).catch(function (e) { hint.textContent = e.message; });
+  }
+  function saveCamera(button) {
+    var value = $('camera').value;
+    if (!camera.name) { $('camera-hint').textContent = 'Press Find cameras first.'; return; }
+    if (!value) return;
+    var settings = {};
+    settings[camera.prop] = value;
+    call('SetInputSettings', { inputName: camera.name, inputSettings: settings }).then(fitCamera).then(function () { saved(button); findCameras(); });
+  }
+
+  // ---- Scenes ----
+  var scene = { live: null, preview: null, studio: false, have: {} };
+  function loadScenes() {
+    Promise.all([call('GetSceneList'), call('GetStudioModeEnabled')]).then(function (r) {
+      var list = r[0].responseData;
+      scene.have = {};
+      list.scenes.forEach(function (s) { scene.have[s.sceneName] = 1; });
+      scene.live = list.currentProgramSceneName;
+      scene.studio = r[1].responseData.studioModeEnabled;
+      scene.preview = scene.studio ? list.currentPreviewSceneName : null;
+      markScenes();
+    });
+  }
+  function goTo(name) {
+    call(scene.studio ? 'SetCurrentPreviewScene' : 'SetCurrentProgramScene', { sceneName: name });
+  }
+  function markScenes() {
+    var on = ws && ws.readyState === 1;
+    document.querySelectorAll('[data-scene]').forEach(function (b) {
+      var name = b.dataset.scene;
+      b.disabled = !on || !scene.have[name];
+      b.classList.toggle('live', name === scene.live && b.parentNode.id === 'scenes');
+      b.classList.toggle('preview', name === scene.preview && b.parentNode.id === 'scenes');
+      b.title = name === scene.live ? 'On air' : scene.studio ? 'Send to Preview' : 'Go live';
+    });
+    $('take').hidden = !scene.studio;
+    $('take').disabled = !on;
+  }
+  function sceneButton(name, label) {
+    var b = document.createElement('button');
+    b.dataset.scene = name;
+    b.textContent = label || name;
+    b.disabled = true;
+    b.onclick = function () { goTo(name); };
+    return b;
+  }
+  var take = document.createElement('button');
+  take.id = 'take';
+  take.textContent = 'Take';
+  take.hidden = true;
+  take.title = 'Send Preview to Program';
+  take.onclick = function () { call('TriggerStudioModeTransition'); };
+  $('scenes').appendChild(take);
+  function drawScenes(names) {
+    $('scenes').querySelectorAll('[data-scene]').forEach(function (b) { b.remove(); });
+    names.forEach(function (name) { $('scenes').insertBefore(sceneButton(name), take); });
+    markScenes();
+  }
+  drawScenes(SCENES);
+  // The dock is opened from a file, as OBS opens it. Then it asks the kit's server on this computer
+  // for the keys, and keeps the buttons it has while the server is not running. The call needs no
+  // pairing token. It carries the pass from media/server.js, which tools/remote.py writes each time
+  // it starts with the port it listens on, and the server answers only a call that has that pass.
+  // The dock reads server.js and asks again every few seconds, as kit.js does for the words, so the
+  // server can be started or restarted after OBS and a changed show file's keys arrive by themselves.
+  // The next request starts only after the last one has ended, so one is open at a time.
+  if (location.protocol === 'file:' && window.fetch) {
+    var shown = SCENES.join('\n');
+    var askAgain = function () { setTimeout(askKeys, 3000); };
+    var askKeys = function () {
+      var found = document.createElement('script');
+      window.KIT_SERVER = null;
+      found.src = 'media/server.js?' + Date.now();
+      found.onload = found.onerror = function () {
+        found.remove();
+        var server = window.KIT_SERVER || {};
+        if (!Number(server.port) || typeof server.pass !== 'string') { askAgain(); return; }
+        // A server that accepts the call and then says nothing is given up on after five seconds.
+        var stop = window.AbortController ? new AbortController() : null;
+        var giveUp = setTimeout(function () { if (stop) stop.abort(); }, 5000);
+        fetch('http://127.0.0.1:' + Number(server.port) + '/api/local/keys?pass=' + encodeURIComponent(server.pass), { cache: 'no-store', signal: stop ? stop.signal : undefined })
+          .then(function (answer) { return answer.ok ? answer.json() : null; })
+          .then(function (data) {
+            var names = ((data && data.keys) || []).filter(function (k) { return k.does === 'scene' && typeof k.target === 'string'; }).map(function (k) { return k.target; });
+            if (names.length && names.join('\n') !== shown) { shown = names.join('\n'); drawScenes(names); }
+          })
+          .catch(function () {})
+          .then(function () { clearTimeout(giveUp); askAgain(); });
+      };
+      document.head.appendChild(found);
+    };
+    askKeys();
+  }
+
+  // ---- Page addresses ----
+  var urls = {};  // source name -> URL object, as OBS holds it now
+  function read(source) {
+    return call('GetInputSettings', { inputName: source }).then(function (r) {
+      if (r.requestStatus.result) urls[source] = new URL(r.responseData.inputSettings.url);
+    });
+  }
+  function write(source, url) {
+    urls[source] = url;
+    return call('SetInputSettings', { inputName: source, inputSettings: { url: url.href } })
+      .then(function () { return call('PressInputPropertiesButton', { inputName: source, propertyName: 'refreshnocache' }); });
+  }
+  function load() {
+    var names = {};
+    SECTIONS.forEach(function (s) { s.fields.forEach(function (f) { f.sources.forEach(function (n) { names[n] = 1; }); }); });
+    Promise.all(Object.keys(names).map(read)).then(fill);
+  }
+  function fill() {
+    document.querySelectorAll('[data-param]').forEach(function (el) {
+      var url = urls[el.dataset.source];
+      el.disabled = !url;
+      el.value = url ? (url.searchParams.get(el.dataset.param) || '') : '';
+    });
+  }
+
+  // ---- The form ----
+  function field(f) {
+    var label = document.createElement('label');
+    label.textContent = f.label;
+    var input = document.createElement(f.options ? 'select' : f.long ? 'textarea' : 'input');
+    if (f.options) f.options.forEach(function (o) { input.add(new Option(o, o)); });
+    input.dataset.param = f.param;
+    input.dataset.source = f.sources[0];
+    input.dataset.also = f.sources.slice(1).join('\n');
+    input.placeholder = 'Page default';
+    label.appendChild(input);
+    if (f.hint) { var h = document.createElement('p'); h.className = 'hint'; h.textContent = f.hint; label.appendChild(h); }
+    return label;
+  }
+  function saved(button) {
+    var tick = button.parentNode.querySelector('.saved');
+    if (!tick) { tick = document.createElement('span'); tick.className = 'saved'; button.parentNode.appendChild(tick); }
+    tick.textContent = 'Saved, on screen now';
+    setTimeout(function () { tick.textContent = ''; }, 2500);
+  }
+  function saveSection(box, button) {
+    var changes = {};  // source -> URL
+    box.querySelectorAll('[data-param]').forEach(function (el) {
+      [el.dataset.source].concat(el.dataset.also ? el.dataset.also.split('\n') : []).forEach(function (source) {
+        if (!urls[source]) return;
+        var url = changes[source] || new URL(urls[source].href);
+        if (el.value.trim()) url.searchParams.set(el.dataset.param, el.value.trim());
+        else url.searchParams.delete(el.dataset.param);
+        changes[source] = url;
+      });
+    });
+    // A countdown takes minutes or a start time; minutes win if both are filled.
+    Object.keys(changes).forEach(function (s) { if (changes[s].searchParams.get('minutes')) changes[s].searchParams.delete('until'); });
+    var edits = Object.keys(changes).filter(function (s) { return changes[s].href !== urls[s].href; });
+    Promise.all(edits.map(function (s) { return write(s, changes[s]); })).then(function () { saved(button); });
+  }
+  SECTIONS.forEach(function (s) {
+    var box = document.createElement('details');
+    box.open = !!s.open;
+    var summary = document.createElement('summary');
+    summary.textContent = s.title;
+    box.appendChild(summary);
+    var button = document.createElement('button');
+    button.textContent = 'Save';
+    if (s.camera) {
+      var cam = document.createElement('label');
+      cam.innerHTML = 'Camera<select id="camera"><option value="">Press Find cameras</option></select>';
+      box.appendChild(cam);
+      var camHint = document.createElement('p');
+      camHint.className = 'hint';
+      camHint.id = 'camera-hint';
+      camHint.textContent = 'Picks the camera for the Camera scene, which Host, Watch / Discuss, Gameplay and Screen Share all show.';
+      box.appendChild(camHint);
+      var find = document.createElement('button');
+      find.className = 'quiet';
+      find.textContent = 'Find cameras';
+      find.onclick = findCameras;
+      box.appendChild(find);
+      // Choosing a camera applies it at once; Save does the same, for anyone who looks for it.
+      cam.querySelector('select').onchange = function () { saveCamera(button); };
+      button.onclick = function () { saveCamera(button); };
+    } else {
+      s.fields.forEach(function (f) { box.appendChild(field(f)); });
+      button.onclick = function () { saveSection(box, button); };
+    }
+    var actions = document.createElement('div');
+    actions.appendChild(button);
+    if (s.scene) {
+      var go = sceneButton(s.scene, 'Go to ' + s.scene);
+      go.className = 'goto';
+      actions.appendChild(go);
+    }
+    box.appendChild(actions);
+    $('sections').appendChild(box);
+  });
+
+  // tools/install.py writes media/connection.js, so an installed kit connects with nothing typed.
+  var preset = window.KIT_CONNECTION;
+  $('port').value = (preset && preset.port) || store.get('port') || '4455';
+  $('password').value = preset ? preset.password : store.get('password') || '';
+  $('go').onclick = connect;
+  if (preset || store.get('password') !== null) connect(); else $('connect').open = true;
+})();
+</script>
+</body>
+</html>

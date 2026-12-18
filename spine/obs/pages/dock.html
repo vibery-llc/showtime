@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Streamer Kit: the OBS dock. tools/install.py adds it to OBS as a custom browser dock, opened from
+     this file. It reads media/server.js (written by the kit each time it starts, for pages opened
+     from a file) for the port and the pass, checks that the kit answers, and then opens the app,
+     paired, through /dock. While the kit is not running it says so and how to start it, and looks
+     again every three seconds, so the app opens by itself once the kit is up. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streamer Kit</title>
+<style>
+  :root { --ground: #0f1620; --surface: #172230; --hairline: #3a4f69; --ink: #f6efe0; --ink-muted: #a9b4c2; --warn: #f5b83d; color-scheme: dark; }
+  body { margin: 0; padding: 16px; background: var(--ground); color: var(--ink); font: 15px/22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 17px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lamp { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+  p { margin: 8px 0; color: var(--ink-muted); }
+  code { color: var(--ink); background: var(--surface); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+</style>
+<body>
+  <h1><span class="lamp"></span><span id="title">Looking for Streamer Kit…</span></h1>
+  <p id="what"></p>
+  <p id="how" hidden>It starts by itself when you log in. To start it now, double-click <b>Open Streamer Kit</b> on the Desktop, or run <code>python3 tools/spine.py --lan</code> in the kit's folder. This dock opens the app by itself once it is running.</p>
+<!-- Loaded as every kit page loads it. The dock takes nothing from it yet. -->
+<script src="../../kit.config.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function down(text) {
+    $('title').textContent = 'Streamer Kit is not running';
+    $('what').textContent = text;
+    $('how').hidden = false;
+    setTimeout(look, 3000);
+  }
+  function look() {
+    var found = document.createElement('script');
+    window.KIT_SERVER = null;
+    found.src = 'media/server.js?' + Date.now();
+    found.onload = found.onerror = function () {
+      found.remove();
+      var server = window.KIT_SERVER || {};
+      var port = Number(server.port);
+      if (!port || typeof server.dock !== 'string') return down('The kit has not been started on this computer yet.');
+      var origin = 'http://127.0.0.1:' + port;
+      var stop = window.AbortController ? new AbortController() : null;
+      var giveUp = setTimeout(function () { if (stop) stop.abort(); }, 3000);
+      fetch(origin + '/api/ping', { cache: 'no-store', signal: stop ? stop.signal : undefined })
+        .then(function (answer) { return answer.ok ? answer.json() : null; })
+        .then(function (data) {
+          clearTimeout(giveUp);
+          if (!data || !data.ok) return down('Something else answers on port ' + port + '.');
+          location.replace(origin + '/dock?pass=' + encodeURIComponent(server.dock));
+        })
+        .catch(function () { clearTimeout(giveUp); down('Nothing answers on port ' + port + '.'); });
+    };
+    document.head.appendChild(found);
+  }
+  look();
+})();
+</script>
+</body>
+</html>

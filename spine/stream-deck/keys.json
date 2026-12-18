@@ -1,0 +1,21 @@
+{
+  "profile": "Streamer Kit",
+  "layout": "15 keys, 5 across and 3 down",
+  "modifiers": ["control", "option", "shift"],
+  "keys": [
+    {"pos": "0,0", "title": "Starting\nSoon", "does": "scene", "target": "Starting Soon", "key": "1"},
+    {"pos": "1,0", "title": "Host", "does": "scene", "target": "Host", "key": "2"},
+    {"pos": "2,0", "title": "Watch /\nDiscuss", "does": "scene", "target": "Watch / Discuss", "key": "3"},
+    {"pos": "3,0", "title": "Gameplay", "does": "scene", "target": "Gameplay", "key": "4"},
+    {"pos": "4,0", "title": "Break", "does": "scene", "target": "Break", "key": "5"},
+    {"pos": "0,1", "title": "Host\nname", "does": "overlay", "target": "LT: Host", "key": "h"},
+    {"pos": "1,1", "title": "Guest\nname", "does": "overlay", "target": "LT: Guest", "key": "g"},
+    {"pos": "2,1", "title": "Prompt", "does": "overlay", "target": "LT: Prompt", "key": "p"},
+    {"pos": "3,1", "title": "Alert", "does": "overlay", "target": "LT: Alert", "key": "a"},
+    {"pos": "4,1", "title": "Run\nsheet", "does": "overlay", "target": "LT: Run sheet", "key": "r"},
+    {"pos": "0,2", "title": "Closing", "does": "scene", "target": "Closing", "key": "6"},
+    {"pos": "1,2", "title": "Safe\nScene", "does": "scene", "target": "Safe Scene", "key": "0"},
+    {"pos": "3,2", "title": "Mic\nmute", "does": "mic", "key": "m"},
+    {"pos": "4,2", "title": "Take", "does": "take", "key": "t"}
+  ]
+}

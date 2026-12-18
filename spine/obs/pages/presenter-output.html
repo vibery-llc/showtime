@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHOWTIME screen</title>
+<!--
+  One screen of the presenter. ?screen= picks which:
+    audience  the words, pictures and videos for the room and the LED wall (the ProPresenter output)
+    stage     the stage display: what is on screen, what is next, the clock, a timer and the message
+    lyrics    the words on a band, over a clear background, for an OBS Browser Source
+    fill      the lyrics band and lower thirds on black, for a switcher's key fill (the ATEM's Fill input)
+    key       the same shapes in white on black, the matte for that key (the ATEM's Key input)
+  &muted=1 keeps every video silent (the operator page's preview uses it, so only the real
+  audience screen plays sound). The output key goes after the # (the presenter's page gives each screen's full address). It can
+  read what is live and nothing else.
+-->
+<style>
+  * { box-sizing: border-box }
+  html, body { margin: 0; height: 100%; overflow: hidden; cursor: none }
+  body { background: #000; color: #fff; font-family: system-ui, sans-serif }
+  body.lyrics { background: transparent }
+  body.key #words, body.key #words span, body.key .count, body.key #lower { color: #fff !important; text-shadow: none !important }
+  body.key #lower { background: #fff !important; border-color: #fff !important }
+  body.key #lower b, body.key #lower i { color: #fff !important }
+  /* a countdown */
+  .count { display: block; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 2.2em; line-height: 1.1 }
+  /* a lower third: a name and a line under it, low on the left */
+  #lower { position: fixed; left: 6vw; bottom: 9vh; max-width: 70vw; padding: 1.4vh 2vw; border-radius: .6vh; background: rgba(10,16,24,.82);
+           border-left: .7vh solid #f6d36b; transition: opacity .25s ease; white-space: pre-wrap; text-align: left }
+  #lower.off { opacity: 0 }
+  #lower b { display: block; font-size: 5vh; line-height: 1.15 }
+  #lower i { display: block; font-style: normal; font-size: 3vh; color: #d6dfeb; margin-top: .4vh }
+  .layer { position: fixed; inset: 0; transition: opacity .25s ease }
+  .layer.off { opacity: 0 }
+  #back img, #back video, #front img, #front video { width: 100%; height: 100%; object-fit: contain; display: block }
+  #back img, #back video { object-fit: cover }
+  #words { display: grid; padding: 6vh 7vw; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2 }
+  #words.center { align-content: center }
+  #words.top { align-content: start }
+  #words.bottom { align-content: end; padding-bottom: 9vh }
+  #words.shadow { text-shadow: 0 .06em .18em rgba(0,0,0,.85) }
+  #footer { position: fixed; left: 0; right: 0; bottom: 1.6vh; text-align: center; font-size: 1.7vh; opacity: .8; padding: 0 4vw;
+            transition: opacity .25s ease; text-shadow: 0 1px 3px #000 }
+  #footer.off { opacity: 0 }
+  /* the lyrics band for the stream */
+  body.fill #words, body.key #words { padding: 0 6vw; display: flex; flex-direction: column; align-items: center; justify-content: flex-end }
+  body.fill #words span, body.key #words span { display: block; max-width: 100%; padding: .12em .45em; border-radius: .2em; box-decoration-break: clone; -webkit-box-decoration-break: clone }
+  body.fill #words.bottom, body.key #words.bottom { padding-bottom: 7vh }
+  body.fill #words.top, body.key #words.top { justify-content: flex-start; padding-top: 7vh }
+  body.lyrics #words { padding: 0 6vw; display: flex; flex-direction: column; align-items: center; justify-content: flex-end }
+  body.lyrics #words.top { justify-content: flex-start }
+  body.lyrics #words span { display: block; max-width: 100%; padding: .12em .45em; border-radius: .2em; box-decoration-break: clone; -webkit-box-decoration-break: clone }
+  body.lyrics #words.bottom { padding-bottom: 7vh }
+  body.lyrics #words.top { padding-top: 7vh }
+  /* the stage display */
+  body.stage { cursor: default }
+  #stage[hidden] { display: none }
+  #stage { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto 1fr auto; gap: 1.5vh; padding: 2vh 2.5vw; font-size: 2vh }
+  #stage header { display: flex; justify-content: space-between; align-items: baseline; gap: 2vw; color: #9fb0c6 }
+  #clock { font-size: 8vh; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; line-height: 1 }
+  #timer { font-size: 5vh; font-variant-numeric: tabular-nums }
+  #item { font-size: 3vh; color: #fff; text-align: right }
+  #message { background: #c62f3a; color: #fff; font-size: 5vh; font-weight: 700; padding: 1vh 2vw; border-radius: 1vh; text-align: center }
+  #message:empty { display: none }
+  #now, #then { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.15 }
+  #currentBox { grid-row: 3; min-height: 0 }
+  #thenbox { grid-row: 4; border-top: 1px solid #36404b; padding-top: 1vh }
+  .songKey { text-transform: none; color: #73ead4; font-size: 4vh; letter-spacing: normal; margin-left: 1em }
+  #nowbox { height: 100%; display: flex; flex-direction: column }
+  #nowbox > :not(#now) { flex-shrink: 0 }
+  #now { min-height: 0; font-size: 9vh; font-weight: 600 }
+  #now.cleared { color: #6b7686 }
+  .label { font-size: 2.4vh; letter-spacing: .06em; text-transform: uppercase; color: #9fb0c6; margin-bottom: .6vh; font-weight: 700 }
+  #then { font-size: 5vh; color: #f6d36b; max-height: 24vh }
+  #nowbox img, #thenbox img { max-height: 30vh; max-width: 100%; display: block }
+  #notes { color: #b7c7dc; font-size: 3.5vh; white-space: pre-wrap }
+  #lost { position: fixed; right: 1vw; bottom: 1vh; font-size: 1.6vh; color: #f9a35b; display: none }
+  body.stage #lost.on { display: block }
+</style>
+</head>
+<body>
+<div id="back" class="layer off"></div>
+<div id="front" class="layer off"></div>
+<div id="words" class="layer off center"></div>
+<div id="lower" class="off"><b></b><i></i></div>
+<div id="footer" class="off"></div>
+<section id="stage" hidden>
+  <header><div><div id="clock">--:--</div><div id="timer"></div></div><div id="item"></div></header>
+  <div id="message"></div>
+  <div id="currentBox"><div id="nowbox"><div class="label" id="nowlabel">On screen</div><div id="now"></div><div id="notes"></div></div></div>
+  <div id="thenbox"><div class="label" id="thenlabel">Next</div><div id="then"></div></div>
+</section>
+<div id="lost">Not connected to SHOWTIME</div>
+<script src="chords.js"></script>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  var screen = params.get('screen') || 'audience';
+  var silent = params.get('muted') === '1';
+  var key = location.hash.slice(1);
+  var since = 0, shown = {}, last = null;
+  var $ = function (id) { return document.getElementById(id); };
+  document.body.className = screen;
+  var band = screen === 'lyrics' || screen === 'fill' || screen === 'key';
+  var skew = 0;   // the spine's clock minus this screen's, so a phone with a wrong clock still counts down right
+  if (screen === 'stage') { $('stage').hidden = false; ['back', 'front', 'words', 'lower', 'footer'].forEach(function (id) { $(id).remove(); }); }
+
+  function media(name) { return '/api/presenter/media?name=' + encodeURIComponent(name) + '&key=' + encodeURIComponent(key); }
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  function picture(name, video, loop, muted) {
+    var el = document.createElement(video ? 'video' : 'img');
+    el.src = media(name);
+    if (video) { el.autoplay = true; el.playsInline = true; el.loop = !!loop; el.muted = !!muted || silent; el.play && el.play().catch(function () { el.muted = true; el.play(); }); }
+    return el;
+  }
+
+  // Make the words as big as the theme says, then smaller until they fit the screen.
+  function fit(box, size) {
+    box.style.fontSize = size + 'vh';
+    var n = 0;
+    while ((box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1) && n++ < 40) {
+      size = size * 0.93;
+      box.style.fontSize = size + 'vh';
+    }
+  }
+
+  function audience(live) {
+    var theme = band ? live.lyrics : live.theme, words = $('words');
+    var back = live.background && !(live.slide && (live.slide.image || live.slide.video)) ? live.background : null;
+    if (screen === 'audience') {
+      document.body.style.background = live.black ? '#000' : live.theme.background;
+      if (!same(back, shown.back)) {
+        shown.back = back;
+        var b = $('back');
+        if (back) {
+          var file = typeof back === 'string' ? back : back.file;
+          b.replaceChildren(picture(file, /\.(mp4|m4v|mov|webm)$/.test(file), true, true));
+        }
+        b.classList.toggle('off', !back);
+        if (!back) setTimeout(function () { if (!shown.back) b.replaceChildren(); }, 300);
+      }
+      // a video starts again on each take, even when the next item uses the same file; a picture
+      // that is already up stays as it is
+      var front = live.slide && (live.slide.image || live.slide.video) ? { image: live.slide.image, video: live.slide.video, loop: live.slide.loop, take: live.slide.video ? live.take : 0 } : null;
+      if (!same(front, shown.front)) {
+        shown.front = front;
+        var f = $('front');
+        if (front) f.replaceChildren(picture(front.image || front.video, !!front.video, front.loop, false));
+        f.classList.toggle('off', !front);
+        if (!front) setTimeout(function () { if (!shown.front) f.replaceChildren(); }, 300);
+      }
+    }
+    var lower = live.slide && live.slide.lower ? live.slide.text : '';
+    var l = $('lower');
+    l.classList.toggle('off', !lower);
+    if (lower) { var lines = lower.split('\n'); l.querySelector('b').textContent = lines[0]; l.querySelector('i').textContent = lines.slice(1).join('\n'); }
+    var counting = live.slide && live.slide.until ? live.slide.until : null;
+    var text = live.slide && live.slide.text && !lower ? live.slide.text : '';
+    if (theme.uppercase) text = text.toUpperCase();
+    var look = [text, theme, screen, counting];
+    if (!same(look, shown.words)) {
+      shown.words = look;
+      words.className = 'layer ' + (theme.position || 'center') + (theme.shadow ? ' shadow' : '') + (text || counting ? '' : ' off');
+      words.style.color = theme.color;
+      if (screen === 'audience') words.style.fontFamily = theme.font;
+      if (text || counting) {
+        if (band) {
+          var span = document.createElement('span');
+          span.textContent = text;
+          span.style.background = screen === 'key' ? matte(theme.band) : theme.band;
+          if (counting) { var c = document.createElement('span'); c.className = 'count'; span.appendChild(c); }
+          words.replaceChildren(span);
+        } else {
+          words.textContent = text;
+          if (counting) { var d = document.createElement('div'); d.className = 'count'; words.appendChild(d); }
+        }
+        if (counting) countdown();
+        fit(words, theme.size || 7);
+      }
+    }
+    if (screen === 'audience') {
+      var foot = live.slide && live.slide.footer ? live.slide.footer : '';
+      $('footer').classList.toggle('off', !foot);
+      if (foot) $('footer').textContent = foot;
+    }
+  }
+
+  // The key screen's band is white as opaque as the fill's band, so a clear band keys out and a
+  // half-clear one keys at half.
+  function matte(color) {
+    var probe = document.createElement('i');
+    probe.style.background = color || 'transparent';
+    document.body.appendChild(probe);
+    var seen = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    var parts = seen.match(/[\d.]+/g) || [];
+    var alpha = parts.length >= 4 ? parseFloat(parts[3]) : (parts.length === 3 ? 1 : 0);
+    return 'rgba(255, 255, 255, ' + alpha + ')';
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function left(until) {
+    var s = Math.max(0, Math.ceil(until - (Date.now() + skew) / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return (h ? h + ':' + pad(m) : m) + ':' + pad(s % 60);
+  }
+  function countdown() {
+    var box = document.querySelector('.count');
+    if (box && last && last.slide && last.slide.until) box.textContent = left(last.slide.until);
+  }
+  function tick() {
+    var now = new Date(Date.now() + skew);
+    countdown();
+    if (screen === 'stage') {
+      var h = now.getHours() % 12 || 12;
+      $('clock').textContent = h + ':' + pad(now.getMinutes());
+      if (last && last.until && last.slide) {
+        $('timer').textContent = left(last.until) + ' to go';
+      } else if (last && last.since) {
+        var s = Math.max(0, Math.floor(Date.now() / 1000 - last.since));
+        $('timer').textContent = Math.floor(s / 60) + ':' + pad(s % 60) + ' in this item';
+      } else {
+        $('timer').textContent = '';
+      }
+    }
+  }
+
+  function addKey(label, key) {
+    const badge = document.createElement('span');
+    badge.className = 'songKey';
+    badge.textContent = 'Key ' + key;
+    $(label).append(badge);
+  }
+
+  function stage(live) {
+    $('item').textContent = live.item || '';
+    $('message').textContent = live.message || '';
+    var cur = live.slide ? live.current : null;
+    $('nowlabel').textContent = cur ? (cur.label || 'On screen') : 'Screen clear';
+    if (cur && cur.key) addKey('nowlabel', cur.key);
+    var now = $('now');
+    now.classList.toggle('cleared', !live.slide);
+    if (cur && cur.image) { now.replaceChildren(picture(cur.image, false)); }
+    else if (cur) Confidence.render(now, cur);
+    else now.textContent = live.current ? live.current.text : '';
+    $('notes').textContent = live.notes || '';
+    var next = live.next;
+    $('thenlabel').textContent = next ? 'Next: ' + (next.item ? next.item + ' · ' : '') + (next.label || '') : 'End of the service';
+    if (next && next.image) $('then').replaceChildren(picture(next.image, false));
+    else Confidence.render($('then'), next);
+    if (next && next.key && (next.item || next.key !== cur?.key)) addKey('thenlabel', next.key);
+    fit($('then'), 5);
+    fit(now, 9);
+  }
+
+  function draw(live) {
+    last = live;
+    if (typeof live.now === 'number') skew = live.now * 1000 - Date.now();
+    if (screen === 'stage') stage(live); else audience(live);
+    tick();
+  }
+
+  function poll() {
+    fetch('/api/presenter/live?since=' + since + '&key=' + encodeURIComponent(key), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (live) {
+        $('lost').classList.remove('on');
+        if (live.rev !== since) { since = live.rev; draw(live); }
+        poll();
+      })
+      .catch(function () { $('lost').classList.add('on'); setTimeout(poll, 1000); });
+  }
+  setInterval(tick, 1000);
+  window.addEventListener('resize', function () { shown.words = null; if (last) draw(last); });
+  poll();
+})();
+</script>
+</body>
+</html>

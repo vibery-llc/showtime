@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Streamer Kit: the Stage look's in-show set, drawn with three.js in one transparent canvas over the camera and the game.
+     It draws only when kit.config.js says look: "stage" (or the address has ?look=stage, on this computer); otherwise it stays empty.
+     ?pieces=sign,strip,tally,prompt,bezel,shutter picks the pieces. ?name= ?handle= fill the name sign, ?now= ?next= the run sheet strip,
+     ?left=02:46 ?run=1 ?live=1 the part clock and tally lamp, ?question= the prompt plate, ?bezel=1376,748,448,252 places the camera bezel.
+     While running, window.StageOverlay.apply({...}) changes any of them. See stage/overlay.js and obs/README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Stage overlay</title>
+<style>
+  @font-face { font-family: "Hanken Grotesk"; src: url(fonts/HankenGrotesk.woff2) format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: Newsreader; src: url(fonts/Newsreader.woff2) format('woff2'); font-weight: 400; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  /* The picture is always 1920 x 1080; a narrower window shows it scaled down. */
+  canvas { display: block; width: 100vw; height: 56.25vw; }
+</style>
+<body>
+<canvas id="stage" width="1920" height="1080"></canvas>
+<script src="../../kit.config.js"></script>
+<script src="stage/boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Streamer Kit: a frame with a 16:9 content window and a camera window. ?meta= ?title= ?ref= ?step= ?question=, and ?guide=1. Text comes from the page address; see kit.js. -->
+<html lang="en" data-scene="Watch / Discuss">
+<meta charset="utf-8">
+<title>Watch / Discuss</title>
+<link rel="stylesheet" href="kit.css">
+<body class="">
+<!-- The four mats cover everything except the two windows, which stay transparent. -->
+<div class="mat" style="left: 0; top: 0; width: 1920px; height: 96px"></div>
+<div class="mat" style="left: 0; top: 798px; width: 1920px; height: 282px"></div>
+<div class="mat" style="left: 0; top: 96px; width: 96px; height: 702px"></div>
+<div class="mat" style="left: 1344px; top: 96px; width: 32px; height: 702px"></div>
+<div class="mat" style="left: 1824px; top: 96px; width: 96px; height: 702px"></div>
+<div class="mat" style="left: 1376px; top: 544px; width: 448px; height: 254px"></div>
+<div class="window window--brand" style="left: 96px; top: 96px; width: 1248px; height: 702px"><div class="guide-label">Clip or content, 1248 &times; 702</div></div>
+<div class="window" style="left: 1376px; top: 96px; width: 448px; height: 448px"><div class="guide-label">Camera, 448 &times; 448</div></div>
+<div class="wd-side">
+  <p class="eyebrow" data-enter style="--i: 0" data-q="meta">Now watching</p>
+  <h1 class="wd-title" data-enter style="--i: 1" data-q="title">Your clip&rsquo;s title</h1>
+  <p class="wd-ref" data-enter style="--i: 2" data-q="ref">Where it is from</p>
+</div>
+<div class="wd-talk" data-flat="prompt" data-clear="tally">
+  <p class="eyebrow" data-enter style="--i: 3" data-q="step">Have a conversation</p>
+  <p class="wd-question" data-enter data-fit style="--i: 4" data-q="question">What stood out to you about this scene?</p>
+</div>
+<script src="../../kit.config.js"></script>
+<script src="kit.js"></script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "profile": {
+    "title": "Your show title",
+    "host": "Your name",
+    "handle": "@yourchannel",
+    "look": "hope"
+  },
+  "timing": {
+    "startsAt": "2026-12-06T19:00:00-06:00",
+    "endsAt": "2026-12-06T20:00:00-06:00"
+  },
+  "plan": [
+    {
+      "itemId": "starting-soon",
+      "title": "Starting soon",
+      "kind": "holding",
+      "durationSeconds": 300,
+      "scene": "Starting Soon",
+      "words": {
+        "starting-soon": {
+          "title": "Your show title",
+          "note": "Grab a seat. We start with a welcome and a question."
+        }
+      },
+      "short": "Soon"
+    },
+    {
+      "itemId": "welcome",
+      "title": "Welcome",
+      "kind": "talk",
+      "durationSeconds": 300,
+      "scene": "Host",
+      "overlays": ["LT: Host"],
+      "words": {
+        "host": {
+          "title": "Your show title"
+        }
+      },
+      "short": "Welcome"
+    },
+    {
+      "itemId": "watch",
+      "title": "Watch and discuss",
+      "kind": "clip",
+      "durationSeconds": 1500,
+      "scene": "Watch / Discuss",
+      "overlays": ["LT: Prompt"],
+      "words": {
+        "watch-discuss": {
+          "title": "Your clip's title",
+          "question": "What stood out to you about this scene?"
+        },
+        "discussion-prompt": {
+          "question": "What stood out to you about this scene?"
+        }
+      },
+      "short": "Watch"
+    },
+    {
+      "itemId": "prayer",
+      "title": "Prayer wall",
+      "kind": "prayer",
+      "durationSeconds": 900,
+      "scene": "Prayer Wall",
+      "overlays": ["LT: Verse"],
+      "words": {
+        "prayer-wall": {
+          "title": "Prayer wall",
+          "note": "Type a request in chat and we will pray for it."
+        },
+        "verse": {
+          "question": "Cast all your anxiety on him because he cares for you.",
+          "ref": "1 Peter 5:7"
+        }
+      },
+      "short": "Prayer"
+    },
+    {
+      "itemId": "closing",
+      "title": "Closing",
+      "kind": "talk",
+      "durationSeconds": 600,
+      "scene": "Closing",
+      "words": {
+        "closing": {
+          "title": "Thanks for being here",
+          "step": "Join us again next week."
+        }
+      },
+      "short": "Close"
+    }
+  ],
+  "keys": [
+    {
+      "key": "8",
+      "title": "Prayer\nwall",
+      "does": "scene",
+      "target": "Prayer Wall"
+    },
+    {
+      "key": "v",
+      "title": "Verse",
+      "does": "overlay",
+      "target": "LT: Verse"
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Prayer Wall",
+      "page": "break.html",
+      "feed": "prayer-wall"
+    },
+    {
+      "name": "LT: Verse",
+      "page": "discussion-prompt.html",
+      "feed": "verse"
+    }
+  ],
+  "inputs": ["Music", "Microphone"]
+}

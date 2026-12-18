@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage presentations</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #101721; color: #f2f5fa }
+  * { box-sizing: border-box }
+  body { width: min(100% - 32px, 1040px); margin: 30px auto }
+  a { color: #9ed6ff }
+  header, .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+  header { justify-content: space-between }
+  h1, h2, p { margin: 0 0 12px }
+  h1 { font-size: clamp(1.8rem, 5vw, 3rem); letter-spacing: -.04em }
+  h2 { font-size: 1.2rem }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+  section { border: 1px solid #35445b; border-radius: 14px; background: #172331; padding: 18px }
+  section:first-child { grid-column: 1 / -1 }
+  input, textarea, button { font: inherit; color: inherit }
+  button, input, textarea { background: #233247; border: 1px solid #52637b; border-radius: 8px; padding: 9px 12px; min-height: 44px }
+  button { cursor: pointer }
+  button:disabled { opacity: .5; cursor: default }
+  #take { color: #102015; background: #a7e1b3; font-weight: 700 }
+  #blank { border-color: #eaab8e }
+  label { display: grid; gap: 4px; margin-bottom: 10px }
+  .preview { display: grid; align-content: center; text-align: center; aspect-ratio: 16 / 9; background: #101b30; overflow: hidden; padding: 10px; border-radius: 8px }
+  .preview:has(img) { padding: 0; background: #000 }
+  .preview img { width: 100%; height: 100%; object-fit: contain }
+  .preview p, #notes { white-space: pre-wrap; overflow-wrap: anywhere }
+  #slides { padding: 0; list-style: none }
+  #slides button { width: 100%; text-align: left; margin-bottom: 6px }
+  #slides button[aria-pressed=true] { border-color: #9ed6ff }
+  #status { min-height: 1.5em; color: #f9cb93 }
+  @media (max-width: 680px) { main { grid-template-columns: 1fr } }
+</style>
+<script src="presentations.js" defer></script>
+</head>
+<body>
+<header><h1>Presentations</h1><a href="stage.html">Back to Stage</a></header>
+<p id="status" role="status"></p>
+<main>
+  <section>
+    <h2 id="live">Output blank</h2>
+    <div class="controls">
+      <button id="back">Previous slide</button><button id="next">Next slide</button>
+      <button id="take">Take slide</button><button id="blank">Blank output</button>
+    </div>
+  </section>
+  <section>
+    <h2>Slides</h2>
+    <label>Import a PowerPoint <input type="file" id="file" accept=".pptx"></label>
+    <ol id="slides"></ol>
+    <div class="controls">
+      <button id="remove">Remove selected slide</button>
+      <button id="new">New presentation</button>
+    </div>
+  </section>
+  <section>
+    <h2>Preview</h2>
+    <div class="preview" id="preview"></div>
+    <h3>Speaker notes</h3><p id="notes"></p>
+  </section>
+  <section>
+    <h2>Quick slide</h2>
+    <form id="add">
+      <label>Title <input name="title" maxlength="120"></label>
+      <label>Slide text <textarea name="body" maxlength="1200" rows="3"></textarea></label>
+      <label>Speaker notes <textarea name="notes" maxlength="12000" rows="3"></textarea></label>
+      <button>Add slide</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>

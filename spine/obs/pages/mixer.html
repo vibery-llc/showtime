@@ -1,0 +1,522 @@
+<!doctype html>
+<!-- Streamer Kit: Mixer channels. tools/mixer.py serves this page and is the only thing it talks to.
+     It shows every channel the mixer sends over USB, live, with a meter and a held peak. Each channel
+     has a name, a "who or where" line and a camera. The cameras are the items of one OBS scene, and
+     each has a line for what it shows and a camera to show in its place while it sends only black
+     (following never cuts to black; tools/spine.py finds which ones are). With following switched on, the camera on screen follows who
+     is playing; the settings for that are here too. Following is off every time tools/mixer.py
+     starts. This page never sees the OBS password or the model's key, and it cannot change a scene,
+     a stream, a recording or any audio. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mixer channels</title>
+<style>
+  /* Hope Digital Missions' navy and gold, as in kit.css, Kit controls and the phone remote. */
+  :root { --ground: #0c1f44; --raised: #16294f; --ink: #fbf8f1; --ink-soft: #c3cadb; --brand: #dfb762; --on-brand: #10254b; --line: #ffffff26; --bad: #ff8a80; color-scheme: dark; }
+  @font-face { font-family: "Hanken Grotesk"; src: url(fonts/HankenGrotesk.woff2) format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 16px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: var(--ground); color: var(--ink); font: 16px/1.35 "Hanken Grotesk", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.on { background: var(--brand); }
+  .status { color: var(--ink-soft); font-size: 14px; margin: 0 0 4px; }
+  h2 { font-size: 14px; font-weight: 600; color: var(--ink-soft); margin: 20px 0 8px; }
+  code { font: 14px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  #pair, .panel { background: var(--raised); border-radius: 12px; padding: 12px 16px; }
+  #pair { margin-top: 12px; padding-top: 4px; }
+  #pair h2 { font-size: 18px; color: var(--ink); }
+  #pair p { margin: 0 0 10px; }
+
+  /* Following: the switch, what is on screen, and the settings. */
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  #switch { min-height: 56px; margin: 0; padding: 8px 20px; border: 2px solid var(--line); border-radius: 12px; background: var(--ground); color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  #switch[aria-pressed='true'] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+  #switch:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  #now { flex: 1 1 240px; margin: 0; font-size: 15px; }
+  #note { color: var(--bad); font-size: 14px; margin: 8px 0 0; min-height: 1.35em; }
+  .fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 16px; margin-top: 14px; }
+  .field { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+  .field.whole { grid-column: 1 / -1; }
+  .hint { font-size: 13px; color: var(--ink-soft); margin: 14px 0 0; }
+  input, select, textarea { width: 100%; min-height: 40px; margin: 0; padding: 6px 8px; border: 2px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--ink); font: inherit; font-size: 16px; }
+  textarea { min-height: 72px; resize: vertical; }
+  select:disabled, input:disabled, textarea:disabled { color: var(--ink-soft); border-style: dashed; }
+
+  /* The cameras, and the channels: one card each. */
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .grid.cameras { grid-template-columns: minmax(0, 1fr); }
+  .card { min-width: 0; padding: 10px; border: 2px solid var(--line); border-radius: 12px; background: var(--raised); display: flex; flex-direction: column; gap: 6px; }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; }
+  .card .top .name { overflow-wrap: anywhere; }
+  .card .db, .card .tag { font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-soft); white-space: nowrap; }
+  .card .tag { font-family: inherit; font-weight: 700; color: var(--brand); }
+  .card .tag.dark { color: var(--bad); }
+  .card label.stand { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-soft); }
+  .card input, .card select { min-height: 36px; padding: 4px 6px; font-size: 15px; }
+  .card input.who, .card select { font-size: 14px; }
+  /* Playing: a light edge. Its camera is on screen: a gold edge. */
+  .card.playing { border-color: var(--ink-soft); }
+  .card.shown { border-color: var(--brand); }
+  /* The meter: the level as a bar from -72 dB to 0, and the held peak as a tick. */
+  .meter { position: relative; height: 14px; border-radius: 4px; background: var(--ground); overflow: hidden; }
+  .meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--brand); }
+  .meter b { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--ink); }
+  .meter.hot i { background: var(--bad); }
+  #preview-image { display: block; width: min(100%, 640px); border-radius: 8px; }
+  #preview-image[hidden] { display: none; }
+  .empty { color: var(--ink-soft); font-size: 14px; margin: 0; }
+  @media (min-width: 700px) {
+    body { padding-top: 28px; }
+    .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .grid.cameras { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  }
+  @media (min-width: 1100px) {
+    .fields { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  }
+</style>
+<body>
+<div class="wrap">
+  <h1><span class="dot" id="dot"></span>Mixer channels</h1>
+  <p class="status" id="status" role="status">Looking for the mixer.</p>
+  <p class="status" id="obs" role="status"></p>
+
+  <section id="pair" hidden>
+    <h2>Pair this device</h2>
+    <p>On the computer that runs OBS, start the mixer page:</p>
+    <p><code>python3 tools/mixer.py</code></p>
+    <p>It prints an address. Open that whole address here, including the part after the #. This page keeps it, so you only do this once.</p>
+  </section>
+
+  <main id="main" hidden>
+    <h2 id="follow-title">Worship camera following</h2>
+    <section class="panel" aria-labelledby="follow-title">
+      <div class="bar">
+        <button type="button" id="switch" aria-pressed="false">Following is off</button>
+        <p id="now" role="status"></p>
+      </div>
+      <p id="note" role="alert"></p>
+      <div class="fields">
+        <label class="field">Counts as playing above (dB)<input id="thresholdDb" type="number" inputmode="decimal" min="-90" max="0" step="1"></label>
+        <label class="field">Must stay loud for (seconds)<input id="settleSeconds" type="number" inputmode="decimal" min="0" max="10" step="0.1"></label>
+        <label class="field">Still counts after it stops (seconds)<input id="recentSeconds" type="number" inputmode="decimal" min="0" max="120" step="1"></label>
+        <label class="field">Stay on a camera at least (seconds)<input id="holdSeconds" type="number" inputmode="decimal" min="0" max="120" step="0.5"></label>
+        <label class="field">Fallback camera<select id="rest"></select></label>
+      </div>
+      <div class="fields" id="model">
+        <label class="field">A local model decides audio cuts<select id="use"><option value="no">No, pick at random</option><option value="yes">Yes</option></select></label>
+        <label class="field">Wait for the model at most (seconds)<input id="timeoutSeconds" type="number" inputmode="decimal" min="0.2" max="10" step="0.1"></label>
+        <label class="field whole">What the model is told about how to cut. It is sent with every question.<textarea id="instruction" maxlength="600" rows="2"></textarea></label>
+      </div>
+      <p class="hint" id="model-note"></p>
+    </section>
+
+    <h2 id="cameras-title">Cameras</h2>
+    <div class="panel">
+      <label><input type="checkbox" id="preview-enabled"> Show camera preview</label>
+      <p class="hint" id="preview-name" hidden></p>
+      <img id="preview-image" hidden alt="Selected Worship camera">
+    </div>
+    <p class="empty" id="cameras-empty" hidden></p>
+    <div class="grid cameras" id="cameras" role="group" aria-labelledby="cameras-title"></div>
+
+    <h2 id="channels-title">Channels</h2>
+    <p class="empty" id="channels-empty" hidden></p>
+    <div class="grid" id="channels" role="group" aria-labelledby="channels-title"></div>
+  </main>
+</div>
+
+<script src="../../kit.config.js"></script>
+<script>
+(function () {
+  document.documentElement.dataset.look = 'hope';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function () { try { return localStorage.getItem('kit-mixer:token'); } catch (e) { return null; } },
+    set: function (v) { try { v === null ? localStorage.removeItem('kit-mixer:token') : localStorage.setItem('kit-mixer:token', v); } catch (e) {} },
+  };
+
+  // ---- Pairing ----
+  // The address tools/mixer.py prints ends in "#" and the pairing token. Keep it on this device and
+  // take it out of the address bar, so a shared screenshot or bookmark does not carry it.
+  var token = location.hash.slice(1);
+  if (token) {
+    store.set(token);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  } else {
+    token = store.get();
+  }
+
+  var SETTINGS = ['thresholdDb', 'settleSeconds', 'recentSeconds', 'holdSeconds'];
+  var FLOOR = -72;        // the left end of a meter, in dB
+  var view = null;        // what GET /api/mixer last gave
+  var built = '';         // the cameras and the channel count the cards were built from
+  var cards = [];         // one per channel: { card, fill, tick, meter, db, tag, name, who, camera }
+  var followingOn = false;  // what the button shows, from the last answer or level reading; a click asks for the other
+  var heard = null;       // the last reading of the levels, drawn again when the cards are built
+  var loading = false, listening = false, noteTimer = null, session = 0;
+
+  function note(text) {
+    $('note').textContent = text || '';
+    clearTimeout(noteTimer);
+    if (text) noteTimer = setTimeout(function () { $('note').textContent = ''; }, 6000);
+  }
+  function unpaired() {
+    session++;
+    token = null;
+    store.set(null);
+    $('main').hidden = true;
+    $('pair').hidden = false;
+    $('dot').classList.remove('on');
+    $('status').textContent = 'This device is not paired with the mixer page.';
+    $('obs').textContent = '';
+  }
+  function unreachable() {
+    $('dot').classList.remove('on');
+    $('status').textContent = 'Cannot reach the computer. Check that tools/mixer.py is still running there and that this device is on the same Wi-Fi.';
+    $('obs').textContent = '';
+  }
+
+  // Every call carries the token in a header. The answer is { status, data }.
+  function ask(method, path, body) {
+    return fetch(path, {
+      method: method, cache: 'no-store',
+      headers: body ? { 'X-Kit-Token': token, 'Content-Type': 'application/json' } : { 'X-Kit-Token': token },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        try { data = JSON.parse(text); } catch (e) {}
+        return { status: response.status, data: data && typeof data === 'object' ? data : {} };
+      });
+    });
+  }
+
+  // ---- What the mixer and OBS are doing, in words ----
+  function mixerWords(capture) {
+    var name = capture.device ? ' "' + capture.device + '"' : '';
+    if (capture.state === 'listening') return 'Hearing ' + capture.count + (capture.count === 1 ? ' channel' : ' channels') + ' from the mixer' + name + '.';
+    if (capture.state === 'no-ffmpeg') return 'ffmpeg is not installed on the computer, so the mixer cannot be heard. Install ffmpeg. It is looked for again every few seconds.';
+    if (capture.state === 'no-device') return 'No mixer is named yet. On the computer, put its name under mixer.device in obs/pages/media/mixer.json, then start tools/mixer.py again.';
+    if (capture.state === 'no-mixer') return 'The mixer' + name + ' was not found, or another program is using it. Plug it in. It is tried again every few seconds.';
+    if (capture.state === 'unsupported') return 'Hearing the mixer works on macOS only so far, so no channel is shown.';
+    return 'Starting to listen to the mixer' + name + '.';
+  }
+  function obsWords(obs, cameras) {
+    if (obs.state === 'connected') return cameras.length ? '' : 'The OBS scene "' + obs.scene + '" holds no camera yet. Add your cameras to it in OBS.';
+    if (obs.state === 'no-scene') return 'This OBS has no scene named "' + obs.scene + '". Make it, add your cameras to it, and put it in the Worship scene.';
+    if (obs.state === 'password') return 'OBS refused the password. On the computer, close OBS, run Install Streamer Kit again, then start tools/mixer.py again.';
+    if (obs.state === 'failed') return 'OBS is open but could not list the cameras. It may still be starting.';
+    return 'OBS is not answering. Open OBS on the computer. Until then no camera can be shown or hidden.';
+  }
+  function nowWords(on, showing, why) {
+    if (!on) return 'Following is off. OBS is left as it is.' + (why ? ' ' + why : '');
+    return (showing ? 'On screen: ' + showing + '.' : 'On screen: no camera.') + (why ? ' ' + why : '');
+  }
+
+  // ---- Building ----
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function options(select, cameras, none, value) {
+    select.textContent = '';
+    var names = cameras.map(function (c) { return c.name; });
+    var first = el('option', '', none);
+    first.value = '';
+    select.appendChild(first);
+    names.forEach(function (name) { var o = el('option', '', name); o.value = name; select.appendChild(o); });
+    // A camera that was saved and is not in OBS now stays in the list, marked, so it is not lost by looking.
+    if (value && names.indexOf(value) < 0) { var gone = el('option', '', value + ' (not in OBS now)'); gone.value = value; select.appendChild(gone); }
+    select.value = value || '';
+  }
+  function standOptions(select, cameras, camera) {
+    options(select, cameras.filter(function (c) { return c.name !== camera.name; }), 'Nothing: leave it out', camera.standIn);
+  }
+  function fill(input, value) { if (document.activeElement !== input) input.value = value; }
+
+  function buildCameras(cameras) {
+    $('cameras').textContent = '';
+    cameras.forEach(function (camera) {
+      var card = el('div', 'card');
+      card.dataset.camera = camera.name;
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'name', camera.name));
+      top.appendChild(el('span', 'tag'));
+      var shows = el('input');
+      shows.maxLength = 200;
+      shows.placeholder = 'What this camera shows';
+      shows.setAttribute('aria-label', 'What ' + camera.name + ' shows');
+      shows.value = camera.shows;
+      shows.onchange = function () { save({ camera: { name: camera.name, shows: shows.value } }); };
+      // Following never cuts to a camera sending only black. This one is shown in its place.
+      var stand = el('label', 'stand', 'When it sends only black, show');
+      var other = el('select');
+      other.setAttribute('aria-label', 'Camera shown in place of ' + camera.name + ' when it sends only black');
+      standOptions(other, cameras, camera);
+      other.onchange = function () { save({ camera: { name: camera.name, standIn: other.value } }); };
+      stand.appendChild(other);
+      card.appendChild(top);
+      card.appendChild(shows);
+      card.appendChild(stand);
+      $('cameras').appendChild(card);
+    });
+  }
+  function buildChannels(channels, cameras) {
+    cards = [];
+    $('channels').textContent = '';
+    channels.forEach(function (channel) {
+      var card = el('div', 'card');
+      card.dataset.usb = channel.usb;
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'name', 'USB ' + channel.usb));
+      var tag = el('span', 'tag');
+      var db = el('span', 'db', 'silent');
+      top.appendChild(tag);
+      top.appendChild(db);
+      var meter = el('div', 'meter'), bar = el('i'), tick = el('b');
+      meter.setAttribute('role', 'img');
+      meter.appendChild(bar);
+      meter.appendChild(tick);
+      var name = el('input', 'name'), who = el('input', 'who'), camera = el('select');
+      name.maxLength = 24;
+      name.placeholder = 'Name';
+      name.setAttribute('aria-label', 'Name of USB ' + channel.usb);
+      who.maxLength = 60;
+      who.placeholder = 'Who or where';
+      who.setAttribute('aria-label', 'Who or where, for USB ' + channel.usb);
+      camera.setAttribute('aria-label', 'Camera for USB ' + channel.usb);
+      name.value = channel.name;
+      who.value = channel.where;
+      options(camera, cameras, 'No camera', channel.camera);
+      // Only the field that was edited is sent, so a pick changed on another device since this page loaded is not put back.
+      name.onchange = function () { save({ channel: { usb: channel.usb, name: name.value } }); };
+      who.onchange = function () { save({ channel: { usb: channel.usb, where: who.value } }); };
+      camera.onchange = function () { save({ channel: { usb: channel.usb, camera: camera.value } }); };
+      [top, meter, name, who, camera].forEach(function (part) { card.appendChild(part); });
+      $('channels').appendChild(card);
+      cards.push({ card: card, fill: bar, tick: tick, meter: meter, db: db, tag: tag, name: name, who: who, camera: camera });
+    });
+  }
+
+  // Draws what GET /api/mixer or a save gave. The cards are built again only when the cameras or the
+  // channel count change; otherwise their values are filled in, but not into the one being typed in.
+  function draw(v) {
+    view = v;
+    $('pair').hidden = true;
+    $('main').hidden = false;
+    $('dot').classList.toggle('on', v.capture.state === 'listening');
+    $('status').textContent = mixerWords(v.capture);
+    $('obs').textContent = obsWords(v.obs, v.cameras);
+
+    var shape = JSON.stringify([v.cameras.map(function (c) { return c.name; }), v.channels.length]);
+    if (shape !== built) {
+      built = shape;
+      buildCameras(v.cameras);
+      buildChannels(v.channels, v.cameras);
+    } else {
+      v.cameras.forEach(function (camera, n) {
+        var card = $('cameras').children[n];
+        fill(card.querySelector('input'), camera.shows);
+        if (document.activeElement !== card.querySelector('select')) standOptions(card.querySelector('select'), v.cameras, camera);
+      });
+      v.channels.forEach(function (channel, n) {
+        fill(cards[n].name, channel.name);
+        fill(cards[n].who, channel.where);
+        if (document.activeElement !== cards[n].camera) options(cards[n].camera, v.cameras, 'No camera', channel.camera);
+      });
+    }
+    $('cameras-empty').hidden = v.cameras.length > 0;
+    $('cameras-empty').textContent = v.cameras.length ? '' : (obsWords(v.obs, v.cameras) || 'No camera yet.');
+    $('channels-empty').hidden = v.channels.length > 0;
+    $('channels-empty').textContent = v.channels.length ? '' : mixerWords(v.capture);
+
+    SETTINGS.forEach(function (name) { fill($(name), v.follow[name]); });
+    if (document.activeElement !== $('rest')) options($('rest'), v.cameras, 'No camera', v.follow.rest);
+    fill($('use'), v.model.use ? 'yes' : 'no');
+    fill($('timeoutSeconds'), v.model.timeoutSeconds);
+    fill($('instruction'), v.model.instruction);
+    ['use', 'timeoutSeconds', 'instruction'].forEach(function (id) { $(id).disabled = !v.model.set; });
+    $('model-note').textContent = v.model.set
+      ? 'The model is "' + v.model.name + '", on the computer. If it has not answered in time, the random pick goes ahead.'
+      : 'No local model is set in the mixer file, so cameras are picked at random.';
+    // A reading that came before these cards were built is drawn on them now.
+    if (heard && heard.revision === v.revision) meters(heard);
+    // After the reading, which may be older than this answer: what the answer says about following is what is shown.
+    following(v.follow.on, v.follow.showing, v.follow.why);
+  }
+  function following(on, showing, why) {
+    followingOn = !!on;
+    $('switch').textContent = on ? 'Following is on' : 'Following is off';
+    $('switch').setAttribute('aria-pressed', String(!!on));
+    $('now').textContent = nowWords(on, showing, why);
+    Array.prototype.forEach.call($('cameras').children, function (card) {
+      var shown = !!on && card.dataset.camera === showing;
+      var camera = view && view.cameras.filter(function (c) { return c.name === card.dataset.camera; })[0];
+      var dark = !!(camera && camera.dark);
+      card.classList.toggle('shown', shown);
+      card.querySelector('.tag').classList.toggle('dark', dark);
+      card.querySelector('.tag').textContent = dark ? 'No picture' : shown ? 'On screen' : '';
+    });
+    cards.forEach(function (c) { c.card.classList.toggle('shown', !!on && !!showing && c.camera.value === showing); });
+  }
+
+  // ---- Levels ----
+  function place(db) { return Math.max(0, Math.min(100, (db - FLOOR) / -FLOOR * 100)); }
+  function meters(reading) {
+    heard = reading;
+    var threshold = view ? view.follow.thresholdDb : -45;
+    reading.l.forEach(function (db, n) {
+      var c = cards[n], peak = reading.p[n];
+      if (!c) return;
+      c.fill.style.width = place(db) + '%';
+      c.tick.style.left = 'calc(' + place(peak) + '% - ' + (place(peak) > 99 ? 2 : 0) + 'px)';
+      c.meter.classList.toggle('hot', peak > -3);
+      c.db.textContent = peak <= -100 ? 'silent' : peak + ' dB';
+      c.meter.setAttribute('aria-label', peak <= -100 ? 'Silent' : 'Level ' + db + ' dB, peak ' + peak + ' dB');
+      c.card.classList.toggle('playing', db >= threshold);
+    });
+    following(reading.on, reading.showing, reading.why);
+    if (view && reading.revision !== view.revision) load();
+  }
+  // The levels come as server-sent events, read with fetch so the token goes in a header and never in an address.
+  function listen() {
+    if (listening || !token) return;
+    listening = true;
+    var from = session;
+    function again() {
+      listening = false;
+      if (from !== session) return;
+      unreachable();
+      setTimeout(function () { if (from === session) { load(); listen(); } }, 2000);
+    }
+    fetch('/api/mixer/levels', { cache: 'no-store', headers: { 'X-Kit-Token': token } }).then(function (response) {
+      if (response.status === 401) { listening = false; return unpaired(); }
+      if (response.status !== 200 || !response.body) return again();
+      var reader = response.body.getReader(), decoder = new TextDecoder(), buffer = '';
+      function pump() {
+        return reader.read().then(function (part) {
+          if (from !== session) return reader.cancel();
+          if (part.done) return again();
+          buffer += decoder.decode(part.value, { stream: true });
+          var blocks = buffer.split('\n\n');
+          buffer = blocks.pop();
+          var latest = null;
+          blocks.forEach(function (block) {
+            if (block.indexOf('data: ') !== 0) return;
+            try { latest = JSON.parse(block.slice(6)); } catch (e) {}
+          });
+          if (latest) meters(latest);
+          return pump();
+        });
+      }
+      return pump();
+    }).catch(again);
+  }
+
+  // ---- Loading and saving ----
+  function load() {
+    if (loading || !token) return;
+    loading = true;
+    var from = session;
+    ask('GET', '/api/mixer').then(function (r) {
+      if (from !== session) return;
+      if (r.status === 401) return unpaired();
+      if (r.status === 200) draw(r.data);
+    }).catch(function () { if (from === session) unreachable(); }).then(function () { loading = false; });
+  }
+  function save(change) {
+    var from = session;
+    return ask('POST', '/api/mixer', change).then(function (r) {
+      if (from !== session) return;
+      if (r.status === 401) return unpaired();
+      if (r.status === 200) { note(''); return draw(r.data); }
+      note(r.data.error || 'That was not saved.');
+      load();
+    }).catch(function () { if (from === session) note('The computer did not answer, so that was not saved.'); });
+  }
+
+  SETTINGS.forEach(function (name) {
+    $(name).onchange = function () {
+      var value = Number($(name).value), change = {};
+      if ($(name).value === '' || isNaN(value)) return load();
+      change[name] = value;
+      save({ follow: change });
+    };
+  });
+  $('rest').onchange = function () { save({ follow: { rest: $('rest').value } }); };
+  $('use').onchange = function () { save({ model: { use: $('use').value === 'yes' } }); };
+  $('timeoutSeconds').onchange = function () {
+    var value = Number($('timeoutSeconds').value);
+    if ($('timeoutSeconds').value === '' || isNaN(value)) return load();
+    save({ model: { timeoutSeconds: value } });
+  };
+  $('instruction').onchange = function () { save({ model: { instruction: $('instruction').value } }); };
+  var previewPending = false;
+  function showPreview(frame, label) {
+    var image = $('preview-image');
+    var name = $('preview-name');
+    if (frame) image.src = frame;
+    else image.removeAttribute('src');
+    image.hidden = !frame;
+    name.textContent = label;
+    name.hidden = !label;
+  }
+
+  function preview() {
+    if (previewPending || document.hidden || !token || !$('preview-enabled').checked) return;
+    var from = session;
+    previewPending = true;
+    ask('GET', '/api/mixer/preview').then(function (r) {
+      if (from !== session || !$('preview-enabled').checked) return;
+      if (r.status === 401) return unpaired();
+      if (r.status === 200) showPreview(r.data.image, r.data.name);
+      else showPreview(null, 'Waiting for a Worship camera.');
+    }).catch(function () {
+      if (from === session && $('preview-enabled').checked) showPreview(null, 'Camera preview unavailable.');
+    }).then(function () { previewPending = false; });
+  }
+
+  $('preview-enabled').onchange = function () {
+    if (this.checked) preview();
+    else showPreview(null, '');
+  };
+  setInterval(preview, 500);
+
+  $('switch').onclick = function () { if (view) save({ follow: { on: !followingOn } }); };
+
+  function start() {
+    $('pair').hidden = true;
+    load();
+    listen();
+  }
+  // While OBS is not answering, ask again every five seconds, so the cameras appear when it is up.
+  setInterval(function () { if (view && view.obs.state !== 'connected' && !document.hidden) load(); }, 5000);
+
+  // The pairing address opened in a tab that already has this page changes only the part after
+  // the #, and the page is not loaded again. Take the token from it and start over with it.
+  window.addEventListener('hashchange', function () {
+    var given = location.hash.slice(1);
+    if (!given) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    if (given === token) return;
+    session++;
+    token = given;
+    store.set(token);
+    listening = loading = false;
+    $('status').textContent = 'Looking for the mixer.';
+    start();
+  });
+
+  if (!token) return unpaired();
+  start();
+})();
+</script>
+</body>
+</html>

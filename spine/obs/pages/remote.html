@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Streamer Kit: the phone remote's old address. The kit's keys are now the Keys tab of the Stage
+     app (stage.html), so this page sends the browser there, on that tab, with the pairing token
+     that came after the # carried over. A phone that was paired here stays paired: the app keeps
+     the token under the same name. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stage</title>
+<body>
+<p>The kit's keys are now a tab of the Stage app. <a href="stage.html?tab=keys">Open the Stage app</a></p>
+<script src="../../kit.config.js"></script>
+<script>location.replace('stage.html?tab=keys' + location.hash);</script>
+</body>
+</html>

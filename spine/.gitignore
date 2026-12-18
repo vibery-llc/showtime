@@ -1,0 +1,8 @@
+# Carried from streamer-kit's .gitignore, for the parts that moved here.
+# Made by tools/prepare.py for one machine; holds an absolute path
+obs/scene-collection/*.import.json
+# An OBS profile export; service.json can hold a stream key. Never commit it.
+service.json
+# Each machine's own media and connection files; only the note is tracked
+obs/pages/media/*
+!obs/pages/media/README.md

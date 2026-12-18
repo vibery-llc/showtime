@@ -1,0 +1,11 @@
+{
+  "package": "three",
+  "version": "0.187.0",
+  "tarball": "https://registry.npmjs.org/three/-/three-0.187.0.tgz",
+  "integrity": "sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==",
+  "esbuild": "0.28.2",
+  "licence": "MIT",
+  "file": "three.iife.min.js",
+  "sha256": "82141d8a21b8fbae3b0506e899c4b2ec20bb90abe2295241fd80b141c6f82d9c",
+  "bytes": 749675
+}

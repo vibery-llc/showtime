@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>gg.vibery.showtime.booth-menubar</string>
+  <!-- The Booth menu bar app on the Camera Mac. Starts at login and comes back if it
+       crashes, like atem-guard. Installed by app/install.sh. -->
+  <key>ProgramArguments</key>
+  <array><string>__APP__/Contents/MacOS/BoothApp</string></array>
+  <key>RunAtLoad</key><true/>
+  <!-- Restart after a crash, not after Quit Booth. -->
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/booth-menubar.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/booth-menubar.log</string>
+</dict>
+</plist>

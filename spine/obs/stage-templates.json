@@ -1,0 +1,156 @@
+{
+  "kinds": {
+    "holding": {
+      "label": "Starting soon card",
+      "short": "Starting soon",
+      "minutes": 5,
+      "scene": "Starting Soon",
+      "words": {
+        "starting-soon": {
+          "eyebrow": "Starting soon",
+          "title": "{title}",
+          "note": "{host} will be with you in a few minutes."
+        }
+      },
+      "fields": [
+        { "label": "Line under the title", "most": 120, "words": [["starting-soon", "note"]] }
+      ]
+    },
+    "talk": {
+      "label": "Talk to the camera",
+      "short": "Talk",
+      "minutes": 5,
+      "scene": "Host",
+      "overlays": ["LT: Host"],
+      "words": {
+        "host": { "title": "{title}" },
+        "lower-third": { "name": "{host}", "title": "{handle}" }
+      },
+      "fields": [
+        { "label": "Guest's name, if you have one", "most": 60, "optional": true, "words": [["guest", "name"]] }
+      ]
+    },
+    "clip": {
+      "label": "Watch a clip",
+      "short": "Clip",
+      "minutes": 10,
+      "scene": "Watch / Discuss",
+      "words": {
+        "watch-discuss": {
+          "meta": "Now watching",
+          "title": "{title}",
+          "ref": "",
+          "step": "Have a conversation",
+          "question": "What stood out to you?"
+        },
+        "discussion-prompt": { "eyebrow": "Let's talk", "question": "What stood out to you?", "ref": "" }
+      },
+      "fields": [
+        { "label": "Clip title", "most": 80, "words": [["watch-discuss", "title"]] },
+        { "label": "Where the clip is from", "most": 80, "words": [["watch-discuss", "ref"]] },
+        { "label": "Question", "most": 200, "words": [["watch-discuss", "question"], ["discussion-prompt", "question"]] }
+      ]
+    },
+    "discuss": {
+      "label": "Discuss with chat",
+      "short": "Discuss",
+      "minutes": 15,
+      "scene": "Host",
+      "overlays": ["LT: Prompt"],
+      "words": {
+        "host": { "title": "{title}" },
+        "discussion-prompt": { "eyebrow": "Let's talk", "question": "What stood out to you?", "ref": "" }
+      },
+      "fields": [
+        { "label": "Question", "most": 200, "words": [["discussion-prompt", "question"]] }
+      ]
+    },
+    "play": {
+      "label": "Play a game",
+      "short": "Play",
+      "minutes": 20,
+      "scene": "Gameplay",
+      "words": {
+        "gameplay": { "title": "Playing together" }
+      },
+      "fields": [
+        { "label": "Tag on screen", "most": 40, "words": [["gameplay", "title"]] }
+      ]
+    },
+    "screen": {
+      "label": "Share your screen",
+      "short": "Screen share",
+      "minutes": 10,
+      "scene": "Screen Share",
+      "words": {
+        "screen-share": { "title": "{title}" }
+      },
+      "fields": [
+        { "label": "Tag on screen", "most": 40, "words": [["screen-share", "title"]] }
+      ]
+    },
+    "prayer": {
+      "label": "Pray",
+      "short": "Prayer",
+      "minutes": 5,
+      "scene": "Host",
+      "overlays": ["LT: Prompt"],
+      "words": {
+        "host": { "title": "{title}" },
+        "discussion-prompt": { "eyebrow": "Prayer", "question": "How can we pray for you? Type it in chat.", "ref": "" }
+      },
+      "fields": [
+        { "label": "Line on screen", "most": 200, "words": [["discussion-prompt", "question"]] }
+      ]
+    },
+    "break": {
+      "label": "Take a break",
+      "short": "Break",
+      "minutes": 5,
+      "scene": "Break",
+      "words": {
+        "break": {
+          "eyebrow": "Back in a moment",
+          "title": "Taking a short break",
+          "note": "Stretch, refill, and drop your questions in chat."
+        }
+      },
+      "fields": [
+        { "label": "Line under the title", "most": 120, "words": [["break", "note"]] }
+      ]
+    },
+    "closing": {
+      "label": "Closing card",
+      "short": "Closing",
+      "minutes": 2,
+      "scene": "Closing",
+      "words": {
+        "closing": {
+          "eyebrow": "Thanks for being here",
+          "title": "{title}",
+          "step": "{host} will be back for the next stream.",
+          "link": "{handle}"
+        }
+      },
+      "fields": [
+        { "label": "Line under the title", "most": 120, "words": [["closing", "step"]] }
+      ]
+    }
+  },
+  "templates": [
+    {
+      "id": "ministry-stream",
+      "title": "Ministry stream",
+      "about": "A countdown, a welcome, Scripture and a clip, talk with chat, a game, prayer and a closing.",
+      "parts": [
+        { "itemId": "starting-soon", "title": "Starting soon", "kind": "holding", "short": "Starting soon" },
+        { "itemId": "welcome", "title": "Welcome", "kind": "talk", "short": "Welcome" },
+        { "itemId": "scripture-clip", "title": "Scripture and clip", "kind": "clip", "short": "Scripture & clip" },
+        { "itemId": "discuss", "title": "Discuss with chat", "kind": "discuss", "short": "Discuss" },
+        { "itemId": "play", "title": "Play", "kind": "play", "short": "Play" },
+        { "itemId": "prayer", "title": "Prayer", "kind": "prayer", "short": "Prayer" },
+        { "itemId": "closing", "title": "Closing", "kind": "closing", "short": "Closing" }
+      ]
+    }
+  ]
+}

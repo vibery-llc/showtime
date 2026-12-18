@@ -1,0 +1,1948 @@
+{
+  "name": "Streamer Kit",
+  "sources": [
+    {
+      "name": "LT: Host page",
+      "uuid": "83ad8984-6750-579d-a8bd-f67422b1a1f5",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/lower-third.html?name=Host+name&title=Your+ministry",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Host",
+      "uuid": "f9d49cc9-36ab-59b8-bee2-80d6dd71b760",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "LT: Host page",
+            "source_uuid": "83ad8984-6750-579d-a8bd-f67422b1a1f5",
+            "visible": false,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Guest page",
+      "uuid": "a6854373-b146-5601-a3a3-9cf5a7536844",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/lower-third.html?name=Guest+name&title=Guest&tone=reverse&feed=guest",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Guest",
+      "uuid": "3faa40c0-de3c-5437-abb5-f7b53872ef72",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "LT: Guest page",
+            "source_uuid": "a6854373-b146-5601-a3a3-9cf5a7536844",
+            "visible": false,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Prompt page",
+      "uuid": "e86c6716-8a58-5a0e-8a19-ca5d5453de94",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/discussion-prompt.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Prompt",
+      "uuid": "7753e2e5-5e5d-56bc-92c7-4a91194323ae",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "LT: Prompt page",
+            "source_uuid": "e86c6716-8a58-5a0e-8a19-ca5d5453de94",
+            "visible": false,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Alert page",
+      "uuid": "7812ce60-fed7-5483-920a-c2d4a290c69b",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/stream-alert.html?kind=joined&name=Viewer+name",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Alert",
+      "uuid": "a5489ab2-926e-5add-8a2e-ae4b5020346b",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "LT: Alert page",
+            "source_uuid": "7812ce60-fed7-5483-920a-c2d4a290c69b",
+            "visible": false,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Run sheet page",
+      "uuid": "81e00b84-71c6-57a0-bfff-e441cfbceb4a",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/run-sheet.html?current=1",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "LT: Run sheet",
+      "uuid": "2ce53122-0840-5b9c-9d40-b14acc309ac8",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "LT: Run sheet page",
+            "source_uuid": "81e00b84-71c6-57a0-bfff-e441cfbceb4a",
+            "visible": false,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Camera page",
+      "uuid": "d73b2186-c5fc-5cda-8bb0-b4b0e376308a",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/placeholder.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Camera",
+      "uuid": "f84b4684-d138-5b05-be1b-f4359c103a24",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Camera page",
+            "source_uuid": "d73b2186-c5fc-5cda-8bb0-b4b0e376308a",
+            "visible": true,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Clip placeholder",
+      "uuid": "c097d4be-1bca-5b55-b984-395d025dc2e1",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/placeholder.html?eyebrow=Clip&title=Your+clip+goes+here&note=Add+your+clip+in+this+scene%2C+below+the+page.",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Game placeholder",
+      "uuid": "a28e3fde-ef38-5467-b905-f92241174139",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/placeholder.html?eyebrow=Gameplay&title=Your+game+goes+here&note=Add+a+Game+Capture+in+this+scene%2C+below+the+page.",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Screen placeholder",
+      "uuid": "0a63fe40-ee68-5953-a93b-6232a423f1f6",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/placeholder.html?eyebrow=Screen+share&title=Your+screen+goes+here&note=Add+a+Window+Capture+of+your+browser%2C+or+a+Display+Capture%2C+below+the+page.",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Stage: Host",
+      "uuid": "ec2e2cdc-3efa-51b0-9e99-57ba3b2e16b4",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/stage-overlay.html?scene=Host&pieces=sign%2Cstrip%2Ctally%2Cprompt%2Cshutter&name=Host+name&prompt=0",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Stage: Watch / Discuss",
+      "uuid": "64fcf477-15c7-577f-a546-fbc9f8d23d23",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/stage-overlay.html?scene=Watch+%2F+Discuss&pieces=tally%2Cprompt%2Cbezel%2Cshutter&bezel=1376%2C96%2C448%2C448&move=tally%3A0%3A820%2Cprompt%3A0%3A95&prompt=0",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Stage: Gameplay",
+      "uuid": "0a548b6c-5076-5704-b768-d986bf96bf9e",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/stage-overlay.html?scene=Gameplay&pieces=sign%2Cstrip%2Ctally%2Cprompt%2Cbezel%2Cshutter&bezel=1376%2C748%2C448%2C252&move=prompt%3A0%3A-300&name=Host+name&prompt=0",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Starting Soon page",
+      "uuid": "0970af71-c621-5f04-8c4f-ab1b8429c39d",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/starting-soon.html?title=Your+show+title&minutes=5",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Starting Soon",
+      "uuid": "2a60ed73-102d-5b8b-9d05-61d24908090f",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Starting Soon page",
+            "source_uuid": "0970af71-c621-5f04-8c4f-ab1b8429c39d",
+            "visible": true,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Host page",
+      "uuid": "13ad0687-07f9-5565-a3c5-a67560110e81",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/host.html?title=Your+show+title",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Host",
+      "uuid": "3329ca49-1796-5a41-8c30-685a45f5508b",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 8,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Camera",
+            "source_uuid": "f84b4684-d138-5b05-be1b-f4359c103a24",
+            "visible": true,
+            "locked": false,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 2,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 1920.0,
+              "y": 1080.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0,
+            "crop_to_bounds": true
+          },
+          {
+            "name": "Host page",
+            "source_uuid": "13ad0687-07f9-5565-a3c5-a67560110e81",
+            "visible": true,
+            "locked": true,
+            "id": 2,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Stage: Host",
+            "source_uuid": "ec2e2cdc-3efa-51b0-9e99-57ba3b2e16b4",
+            "visible": true,
+            "locked": true,
+            "id": 3,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Host",
+            "source_uuid": "f9d49cc9-36ab-59b8-bee2-80d6dd71b760",
+            "visible": true,
+            "locked": true,
+            "id": 4,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Guest",
+            "source_uuid": "3faa40c0-de3c-5437-abb5-f7b53872ef72",
+            "visible": true,
+            "locked": true,
+            "id": 5,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Prompt",
+            "source_uuid": "7753e2e5-5e5d-56bc-92c7-4a91194323ae",
+            "visible": true,
+            "locked": true,
+            "id": 6,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Alert",
+            "source_uuid": "a5489ab2-926e-5add-8a2e-ae4b5020346b",
+            "visible": true,
+            "locked": true,
+            "id": 7,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Run sheet",
+            "source_uuid": "2ce53122-0840-5b9c-9d40-b14acc309ac8",
+            "visible": true,
+            "locked": true,
+            "id": 8,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Watch / Discuss page",
+      "uuid": "7a0ea21c-d834-5488-af5b-286b75e07b75",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/watch-discuss.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Watch / Discuss",
+      "uuid": "56f34894-26eb-5010-80e5-04522c984788",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 9,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Clip placeholder",
+            "source_uuid": "c097d4be-1bca-5b55-b984-395d025dc2e1",
+            "visible": true,
+            "locked": false,
+            "id": 1,
+            "pos": {
+              "x": 96.0,
+              "y": 96.0
+            },
+            "scale": {
+              "x": 0.65,
+              "y": 0.65
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Camera",
+            "source_uuid": "f84b4684-d138-5b05-be1b-f4359c103a24",
+            "visible": true,
+            "locked": false,
+            "id": 2,
+            "pos": {
+              "x": 1376.0,
+              "y": 96.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 2,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 448.0,
+              "y": 448.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0,
+            "crop_to_bounds": true
+          },
+          {
+            "name": "Watch / Discuss page",
+            "source_uuid": "7a0ea21c-d834-5488-af5b-286b75e07b75",
+            "visible": true,
+            "locked": true,
+            "id": 3,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Stage: Watch / Discuss",
+            "source_uuid": "64fcf477-15c7-577f-a546-fbc9f8d23d23",
+            "visible": true,
+            "locked": true,
+            "id": 4,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Host",
+            "source_uuid": "f9d49cc9-36ab-59b8-bee2-80d6dd71b760",
+            "visible": true,
+            "locked": true,
+            "id": 5,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Guest",
+            "source_uuid": "3faa40c0-de3c-5437-abb5-f7b53872ef72",
+            "visible": true,
+            "locked": true,
+            "id": 6,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Prompt",
+            "source_uuid": "7753e2e5-5e5d-56bc-92c7-4a91194323ae",
+            "visible": true,
+            "locked": true,
+            "id": 7,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Alert",
+            "source_uuid": "a5489ab2-926e-5add-8a2e-ae4b5020346b",
+            "visible": true,
+            "locked": true,
+            "id": 8,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Run sheet",
+            "source_uuid": "2ce53122-0840-5b9c-9d40-b14acc309ac8",
+            "visible": true,
+            "locked": true,
+            "id": 9,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Gameplay page",
+      "uuid": "fbac465b-474e-5415-8b70-17aeee5854fb",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/gameplay.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Gameplay",
+      "uuid": "d1e94b84-3a1c-5b71-a8bd-c5a6d2e99633",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 9,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Game placeholder",
+            "source_uuid": "a28e3fde-ef38-5467-b905-f92241174139",
+            "visible": true,
+            "locked": false,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Camera",
+            "source_uuid": "f84b4684-d138-5b05-be1b-f4359c103a24",
+            "visible": true,
+            "locked": false,
+            "id": 2,
+            "pos": {
+              "x": 1376.0,
+              "y": 748.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 2,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 448.0,
+              "y": 252.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0,
+            "crop_to_bounds": true
+          },
+          {
+            "name": "Gameplay page",
+            "source_uuid": "fbac465b-474e-5415-8b70-17aeee5854fb",
+            "visible": true,
+            "locked": true,
+            "id": 3,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Stage: Gameplay",
+            "source_uuid": "0a548b6c-5076-5704-b768-d986bf96bf9e",
+            "visible": true,
+            "locked": true,
+            "id": 4,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Host",
+            "source_uuid": "f9d49cc9-36ab-59b8-bee2-80d6dd71b760",
+            "visible": true,
+            "locked": true,
+            "id": 5,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Guest",
+            "source_uuid": "3faa40c0-de3c-5437-abb5-f7b53872ef72",
+            "visible": true,
+            "locked": true,
+            "id": 6,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Prompt",
+            "source_uuid": "7753e2e5-5e5d-56bc-92c7-4a91194323ae",
+            "visible": true,
+            "locked": true,
+            "id": 7,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Alert",
+            "source_uuid": "a5489ab2-926e-5add-8a2e-ae4b5020346b",
+            "visible": true,
+            "locked": true,
+            "id": 8,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Run sheet",
+            "source_uuid": "2ce53122-0840-5b9c-9d40-b14acc309ac8",
+            "visible": true,
+            "locked": true,
+            "id": 9,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Screen Share page",
+      "uuid": "b8f56a96-6cb3-5910-843b-6d9f4054a1c6",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/screen-share.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Screen Share",
+      "uuid": "761dc0a5-0ffb-537f-84ef-96978af48678",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 8,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Screen placeholder",
+            "source_uuid": "0a63fe40-ee68-5953-a93b-6232a423f1f6",
+            "visible": true,
+            "locked": false,
+            "id": 1,
+            "pos": {
+              "x": 96.0,
+              "y": 96.0
+            },
+            "scale": {
+              "x": 0.7166666666666667,
+              "y": 0.7166666666666667
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "Camera",
+            "source_uuid": "f84b4684-d138-5b05-be1b-f4359c103a24",
+            "visible": true,
+            "locked": false,
+            "id": 2,
+            "pos": {
+              "x": 1504.0,
+              "y": 96.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 2,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 320.0,
+              "y": 320.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0,
+            "crop_to_bounds": true
+          },
+          {
+            "name": "Screen Share page",
+            "source_uuid": "b8f56a96-6cb3-5910-843b-6d9f4054a1c6",
+            "visible": true,
+            "locked": true,
+            "id": 3,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Host",
+            "source_uuid": "f9d49cc9-36ab-59b8-bee2-80d6dd71b760",
+            "visible": true,
+            "locked": true,
+            "id": 4,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Guest",
+            "source_uuid": "3faa40c0-de3c-5437-abb5-f7b53872ef72",
+            "visible": true,
+            "locked": true,
+            "id": 5,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Prompt",
+            "source_uuid": "7753e2e5-5e5d-56bc-92c7-4a91194323ae",
+            "visible": true,
+            "locked": true,
+            "id": 6,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Alert",
+            "source_uuid": "a5489ab2-926e-5add-8a2e-ae4b5020346b",
+            "visible": true,
+            "locked": true,
+            "id": 7,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          },
+          {
+            "name": "LT: Run sheet",
+            "source_uuid": "2ce53122-0840-5b9c-9d40-b14acc309ac8",
+            "visible": true,
+            "locked": true,
+            "id": 8,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Break page",
+      "uuid": "80f2b2f0-fd73-5d87-8efb-2ecfa6fd2568",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/break.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Break",
+      "uuid": "21cf7fd9-032a-52a1-85f5-ef2d8f8d856e",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Break page",
+            "source_uuid": "80f2b2f0-fd73-5d87-8efb-2ecfa6fd2568",
+            "visible": true,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Closing page",
+      "uuid": "b36e3071-bf8c-5eb6-b1f0-e599cd3ee5c7",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/closing.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Closing",
+      "uuid": "b5dae548-bfbf-560f-90d6-fe68ce6d817a",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Closing page",
+            "source_uuid": "b36e3071-bf8c-5eb6-b1f0-e599cd3ee5c7",
+            "visible": true,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Safe Scene page",
+      "uuid": "f506a17a-1b0e-5ac7-ac7b-da005d879175",
+      "id": "browser_source",
+      "versioned_id": "browser_source",
+      "settings": {
+        "is_local_file": false,
+        "url": "${KIT_URL}/obs/pages/safe.html",
+        "width": 1920,
+        "height": 1080,
+        "css": "",
+        "restart_when_active": true,
+        "shutdown": true,
+        "reroute_audio": true
+      },
+      "mixers": 0,
+      "volume": 0.0,
+      "muted": true,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    },
+    {
+      "name": "Safe Scene",
+      "uuid": "8035ef75-e993-5662-828a-4bf23c7ee1dd",
+      "id": "scene",
+      "versioned_id": "scene",
+      "settings": {
+        "id_counter": 1,
+        "custom_size": false,
+        "items": [
+          {
+            "name": "Safe Scene page",
+            "source_uuid": "f506a17a-1b0e-5ac7-ac7b-da005d879175",
+            "visible": true,
+            "locked": true,
+            "id": 1,
+            "pos": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "scale": {
+              "x": 1.0,
+              "y": 1.0
+            },
+            "rot": 0.0,
+            "align": 5,
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "bounds": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "crop_left": 0,
+            "crop_right": 0,
+            "crop_top": 0,
+            "crop_bottom": 0
+          }
+        ]
+      },
+      "mixers": 0,
+      "volume": 1.0,
+      "muted": false,
+      "enabled": true,
+      "monitoring_type": 0,
+      "hotkeys": {}
+    }
+  ],
+  "groups": [],
+  "scene_order": [
+    {
+      "name": "Starting Soon"
+    },
+    {
+      "name": "Host"
+    },
+    {
+      "name": "Watch / Discuss"
+    },
+    {
+      "name": "Gameplay"
+    },
+    {
+      "name": "Screen Share"
+    },
+    {
+      "name": "Break"
+    },
+    {
+      "name": "Closing"
+    },
+    {
+      "name": "Safe Scene"
+    },
+    {
+      "name": "LT: Host"
+    },
+    {
+      "name": "LT: Guest"
+    },
+    {
+      "name": "LT: Prompt"
+    },
+    {
+      "name": "LT: Alert"
+    },
+    {
+      "name": "LT: Run sheet"
+    },
+    {
+      "name": "Camera"
+    }
+  ],
+  "current_scene": "Safe Scene",
+  "current_program_scene": "Safe Scene",
+  "canvases": [],
+  "current_transition": "Fade",
+  "transition_duration": 300,
+  "transitions": [],
+  "quick_transitions": [],
+  "saved_projectors": [],
+  "modules": {},
+  "resolution": {
+    "x": 1920,
+    "y": 1080
+  },
+  "version": 2
+}

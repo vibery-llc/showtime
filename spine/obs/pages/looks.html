@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Looks rehearsal · SHOWTIME</title>
+<link rel="stylesheet" href="looks.css">
+<script defer src="chords.js"></script>
+<script defer src="looks.js"></script>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"><path d="M3 10 16 3l13 7-13 7zM3 16l13 7 13-7M3 22l13 7 13-7"/></g></svg>
+  <strong>SHOWTIME</strong><h1>Looks rehearsal</h1>
+  <span id="safe">Local preview · Outputs and MIDI disconnected</span>
+  <button id="bypass" aria-pressed="false">Bypass effects</button>
+</header>
+<nav aria-label="Rehearsal sections">
+  <a href="#monitors">Previews</a><a href="#transport">Cues</a>
+  <a href="#stack">Layers</a><a href="#routing">Look controls</a>
+</nav>
+<main>
+  <div id="notice" role="status" hidden></div>
+  <section id="monitors" aria-label="Output previews">
+    <article>
+      <div class="caption"><h2>Main</h2><span id="mainCaption"></span><button aria-label="Expand Main">⛶</button></div>
+      <div id="main" class="screen">
+        <canvas width="1280" height="720" id="scene"></canvas>
+        <video id="film" loop muted playsinline hidden></video>
+        <div id="effects">
+          <div id="glow"></div><canvas id="dust" width="960" height="540"></canvas>
+          <div id="shade"></div>
+        </div>
+        <div id="mainWords" class="words"></div>
+      </div>
+    </article>
+    <article>
+      <div class="caption"><h2>Online</h2><span id="onlineCaption"></span><button aria-label="Expand Online">⛶</button></div>
+      <div id="online" class="screen"><div id="onlineWords" class="words"></div></div>
+    </article>
+    <article>
+      <div class="caption"><h2>Confidence</h2><small>Stage only</small><span id="stageCaption"></span><button aria-label="Expand Confidence">⛶</button></div>
+      <div id="stage" class="screen">
+        <div id="stageTop"><b id="part"></b><time id="clock"></time></div>
+        <div id="stageNow" class="words"></div>
+        <div id="stageFoot"><b id="nextLabel">Next</b><div id="stageNext" class="words"></div></div>
+      </div>
+    </article>
+  </section>
+  <section id="transport">
+    <div class="title"><small>Rehearsal preview</small><strong id="previewName"></strong><div id="pending"></div></div>
+    <div class="summary"><b id="lightSummary"></b><div id="last" role="status">No cue run yet</div></div>
+    <button id="recall" disabled>Recall last</button>
+    <button id="run" title="Simulate this cue locally">Run cue</button>
+  </section>
+  <div id="desk">
+    <section id="rundown">
+      <div class="heading"><h2>Cues <span id="count"></span></h2><span id="source"></span></div>
+      <div class="row"><button id="example">Sample</button><label class="file">Open service<input id="serviceFile" type="file" accept=".json"></label></div>
+      <select id="jump" aria-label="Jump to cue"></select><div id="cues"></div>
+    </section>
+    <section id="stack">
+      <div id="mini"></div>
+      <div class="heading"><div><h2>Main background</h2><span id="songTarget"></span></div><button id="applySong">Apply to song</button></div>
+      <div class="row" id="picker">
+        <label class="file"><span id="pickText">Choose video</span><input type="file" id="videoFile" accept="video/*"></label>
+        <span id="videoName"></span><button id="removeVideo" hidden>Remove</button>
+      </div>
+      <div id="videoTools" hidden>
+        <div class="row"><label><input type="checkbox" id="match" checked> Auto match</label>
+          <i id="swatch"></i><span id="reading"></span></div>
+        <label class="control">Energy<select id="energy"><option value="0.45">Subtle</option><option value="1" selected>Balanced</option><option value="1.45">Bold</option></select></label>
+      </div>
+      <div id="styles" role="group" aria-label="Background style"></div>
+      <div class="heading"><h2>Audio response</h2><span id="level">Idle</span></div>
+      <div id="bands">
+        <div>Bass <meter id="bassMeter" max="1"></meter></div>
+        <div>Mids <meter id="midMeter" max="1"></meter></div>
+        <div>Highs <meter id="highMeter" max="1"></meter></div>
+      </div>
+      <div class="row"><button id="pulse" aria-pressed="false">Test pulse</button>
+        <label class="file">Open audio<input id="track" type="file" accept="audio/*"></label>
+        <button id="play" hidden>Play</button>
+      </div>
+      <div id="trackName">Local audio plays silently.</div>
+      <details id="mapping"><summary><span>Audio mapping</span><small id="reactive"></small></summary>
+        <div id="assignments"></div>
+        <label class="control">Depth<input id="depth" type="range" min="0" max="100"><output for="depth"></output></label>
+        <label class="control">Attack<input id="attack" type="range" min="20" max="600" step="10"><output for="attack"></output></label>
+        <label class="control">Release<input id="release" type="range" min="80" max="1800" step="10"><output for="release"></output></label>
+      </details>
+      <details id="mix"><summary><span>Layer mix</span><small>Blend &amp; opacity</small></summary>
+        <div id="layers"></div>
+        <button id="restoreMatch" hidden>Restore automatic levels</button>
+
+      </details>
+    </section>
+    <section id="routing">
+      <div class="heading"><h2>Look</h2><button id="reset">Reset cue</button></div>
+      <label class="control">Preset<select id="preset"><option>Worship</option><option>Message verse</option><option>Message point</option><option>Video</option><option>Clear</option></select></label>
+      <label class="control">Main<select id="theme"><option>Aurora</option><option>Embers</option><option>Orbit</option><option>Dawn</option><option>Twilight</option><option>Black</option><option>Off</option></select></label>
+      <label class="control">Online<select id="band"><option>Lower third</option><option>Full text</option><option>Off</option></select></label>
+      <label class="control">Confidence<select id="layout"><option>Current + next</option><option>Speaker notes</option><option>Clock</option><option>Off</option></select></label>
+      <details id="music"><summary>Song key &amp; chords</summary>
+        <label class="control">Rehearsal key<select id="musicKey"></select></label>
+        <label class="control">Show chords<input id="showChords" type="checkbox" checked></label>
+        <label>Chords above lyrics<textarea id="chart" rows="3" spellcheck="false"></textarea></label>
+        <p id="musicHint" role="status"></p>
+      </details>
+      <label id="notesRow" hidden>Stage only<textarea id="notes" rows="2"></textarea></label>
+      <div class="heading"><h2>Lightkey</h2><span>Simulation only</span></div>
+      <label class="control">Scene<select id="light"></select></label>
+      <div id="midi"></div>
+      <div class="row"><button id="inhibit" aria-pressed="false">Inhibit lighting</button><span id="lightingState"></span></div>
+      <details open><summary>Cue log</summary><ol id="history"></ol><p id="empty">Run a cue to simulate its MIDI note.</p></details>
+    </section>
+  </div>
+</main>
+
+<dialog id="zoom"><div class="row"><button id="close">Close preview</button><div id="audition" class="row"><select aria-label="Background style" id="zoomTheme"></select><button id="zoomPulse">Test pulse</button><button id="zoomPlay" hidden>Play</button></div></div></dialog>
+</body></html>

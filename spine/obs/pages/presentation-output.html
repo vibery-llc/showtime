@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stage presentation output</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #fff; font: 5vw/1.25 system-ui, sans-serif }
+  #slide { position: fixed; inset: 0; display: grid; align-content: center; text-align: center; padding: 7vw; background: #101b30 }
+  #slide[hidden] { display: none }
+  #slide:has(img) { padding: 0; background: #000 }
+  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+  h1 { font-size: 1.25em; margin: 0 0 .3em }
+  p { white-space: pre-wrap; margin: 0; overflow-wrap: anywhere }
+</style>
+<div id="slide" hidden></div>
+<script>
+const stage = document.querySelector('#slide');
+let current, url;
+const endpoint = '/api/local/presentation?pass=__STAGE_OUTPUT_PASS__';
+async function update() {
+  try {
+    const status = await fetch(endpoint, {signal: AbortSignal.timeout(1500)});
+    if (!status.ok) throw new Error();
+    const {slide} = await status.json();
+    if (current === slide?.id) { setTimeout(update, 250); return; }
+    const elements = [];
+    if (slide?.image) {
+      const result = await fetch(endpoint + '&image=' + slide.id, {signal: AbortSignal.timeout(1500)});
+      if (!result.ok) throw new Error();
+      const picture = new Image();
+      const next = URL.createObjectURL(await result.blob());
+      picture.src = next;
+      if (url) URL.revokeObjectURL(url);
+      url = next;
+      elements.push(picture);
+    } else if (slide) {
+      for (const [tag, text] of [['h1', slide.title], ['p', slide.body]]) {
+        if (!text) continue;
+        const line = document.createElement(tag);
+        line.textContent = text;
+        elements.push(line);
+      }
+    }
+    current = slide?.id;
+    stage.replaceChildren(...elements);
+    stage.hidden = !slide;
+  } catch {
+    stage.hidden = true;
+    current = null;
+    setTimeout(() => location.reload(), 2000);
+    return;
+  }
+  setTimeout(update, 250);
+}
+update();
+</script>
+</html>

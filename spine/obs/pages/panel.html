@@ -1,0 +1,590 @@
+<!doctype html>
+<!-- vibery:SHOWTIME Service Panel, spike. A rough, clickable try-out of the on-air screen, served by
+     tools/spine.py beside the Stage app, so Charlie can decide on the UX with real pictures in it.
+
+     - Real thumbnails: Program, Preview, every scene and every camera, from OBS itself
+       (GET /api/frames). Click a scene to put it up, a camera to cut to it.
+     - The run sheet's now and next, from GET /api/rundown.
+     - Live transcription in the browser (the Web Speech API: Chrome or Safari). With no one talking,
+       "Play a sample service" types a made-up service in.
+     - Suggested takes (takes.js): from what is said, the run sheet and the cameras. One tap or Enter
+       takes the top one; Esc lets it go. "showtime next", "showtime camera keys" and the like are
+       spoken commands.
+     - Rehearsal mode is on when the page opens: a take is only written in the log, nothing goes to
+       OBS. Switch it to Live to act.
+
+     This page is a spike. It is not the product's Service Panel, and its code is meant to be thrown away. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHOWTIME · Service Panel (spike)</title>
+<style>
+  :root {
+    --ground: #0f1620; --surface: #172230; --raised: #1f2d3f; --hairline: #3a4f69; --control-border: #7f93ad;
+    --ink: #f6efe0; --ink-muted: #a9b4c2; --brand: #2b5383; --ok: #6cb6f5; --warn: #f5b83d; --fault: #ff8a5c;
+    --live: #d5353b; --preview: #3fae6a; --suggest: #f5b83d;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/20px var(--sans); }
+  button { min-height: 40px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--raised); color: var(--ink); font: 600 14px/18px var(--sans); cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--hairline); background: var(--surface); flex-wrap: wrap; }
+  .brand { font-weight: 800; letter-spacing: .04em; }
+  .brand small { font-weight: 500; color: var(--ink-muted); letter-spacing: 0; margin-left: 6px; }
+  #title { color: var(--ink-muted); }
+  #clock { font: 600 16px var(--mono); margin-left: auto; }
+  .lamp { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--ink-muted); margin-right: 6px; vertical-align: middle; }
+  .lamp.ok { background: var(--ok); } .lamp.warn { background: var(--warn); } .lamp.fault, .lamp.down { background: var(--fault); }
+  #mode { border-radius: 999px; }
+  #mode.live { background: var(--live); border-color: var(--live); }
+  main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 16px; padding: 16px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+  .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px; }
+  .stack > * + * { margin-top: 16px; }
+  .monitors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .monitors.single { grid-template-columns: 1fr; }
+  .monitor { position: relative; border-radius: 10px; overflow: hidden; border: 3px solid var(--hairline); background: #000; aspect-ratio: 16 / 9; }
+  .monitor.program { border-color: var(--live); }
+  .monitor.preview { border-color: var(--preview); }
+  .monitor img, .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .monitor .tag { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 6px; font: 700 12px var(--sans); background: rgba(0,0,0,.7); }
+  .monitor.program .tag { background: var(--live); }
+  .monitor.preview .tag { background: var(--preview); color: #06200f; }
+  .monitor .name { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.7); font-weight: 600; }
+  .empty { display: grid; place-items: center; width: 100%; height: 100%; color: var(--ink-muted); font-size: 13px; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #take { min-width: 140px; min-height: 52px; font-size: 18px; background: var(--live); border-color: var(--live); }
+  #safe { margin-left: auto; }
+  .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .thumb { position: relative; padding: 0; min-height: 0; border: 3px solid var(--hairline); border-radius: 10px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; text-align: left; }
+  .thumb .name { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; background: linear-gradient(transparent, rgba(0,0,0,.85)); font-weight: 600; font-size: 13px; }
+  .thumb.on-program { border-color: var(--live); }
+  .thumb.on-preview { border-color: var(--preview); }
+  .thumb.suggested { border-color: var(--suggest); box-shadow: 0 0 0 3px rgba(245,184,61,.35); }
+  .thumb .badge { position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; font: 700 11px var(--sans); background: var(--live); }
+  .thumb .badge.dark { background: var(--fault); }
+  .now { font-size: 20px; font-weight: 700; line-height: 26px; }
+  .muted { color: var(--ink-muted); }
+  .left { font: 700 22px var(--mono); }
+  .left.over { color: var(--fault); }
+  .runrow { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  #suggestions { list-style: none; margin: 0; padding: 0; }
+  #suggestions li { border: 1px solid var(--hairline); border-left: 4px solid var(--suggest); border-radius: 10px; padding: 10px; background: var(--raised); }
+  #suggestions li + li { margin-top: 8px; }
+  #suggestions li:first-child { border-color: var(--suggest); }
+  #suggestions .what { font-weight: 700; font-size: 16px; }
+  #suggestions .why { color: var(--ink-muted); font-size: 13px; }
+  #suggestions .heard { font-style: italic; font-size: 13px; margin-top: 4px; }
+  #suggestions .acts { display: flex; gap: 8px; margin-top: 8px; }
+  #suggestions .acts .go { background: var(--suggest); border-color: var(--suggest); color: #1d1300; }
+  #suggestions .weight { float: right; font: 600 11px var(--mono); color: var(--ink-muted); }
+  #nosuggest { color: var(--ink-muted); }
+  #transcript { height: 220px; overflow-y: auto; font-size: 15px; line-height: 22px; padding-right: 4px; }
+  #transcript p { margin: 0 0 6px; }
+  #transcript .interim { color: var(--ink-muted); }
+  #transcript .cmd { color: var(--ok); }
+  #mic.on { background: var(--live); border-color: var(--live); }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow-y: auto; font: 12px/18px var(--mono); color: var(--ink-muted); }
+  #log .done { color: var(--ok); } #log .would { color: var(--suggest); } #log .err { color: var(--fault); }
+  .chip { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--hairline); color: var(--ink-muted); font-size: 12px; }
+  .chip.on { color: var(--ok); border-color: var(--ok); }
+  .thumb .obs { position: absolute; left: 8px; top: 4px; font-size: 10px; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px #000; }
+  #suggestions .src { font: 700 10px var(--sans); padding: 1px 5px; border-radius: 4px; background: var(--brand); margin-right: 6px; vertical-align: 2px; }
+  #names { position: fixed; inset: 0 0 0 auto; width: min(560px, 100%); background: var(--surface); border-left: 1px solid var(--hairline); padding: 16px; overflow-y: auto; z-index: 5; box-shadow: -10px 0 30px rgba(0,0,0,.5); }
+  #names table { width: 100%; border-collapse: collapse; }
+  #names td, #names th { padding: 6px 4px; border-bottom: 1px solid var(--hairline); text-align: left; vertical-align: top; font-size: 13px; }
+  #names input { width: 100%; min-height: 34px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--control-border); background: var(--ground); color: var(--ink); font: 14px var(--sans); }
+  #names .bad { color: var(--warn); font-size: 12px; }
+  #names-problems { color: var(--warn); padding-left: 18px; }
+  #note { padding: 10px 16px; background: #3b2a10; color: var(--warn); }
+</style>
+
+<header>
+  <span class="brand">vibery:SHOWTIME<small>Service Panel · spike</small></span>
+  <span id="title"></span>
+  <span id="health"><span class="lamp"></span>Connecting…</span>
+  <span class="chip" id="decider" title="What suggests takes">Rules</span>
+  <button id="names-open" type="button">Call names</button>
+  <button id="mode" type="button" title="Rehearsal: takes are written in the log only. Live: takes go to OBS.">Rehearsal</button>
+  <span id="clock">--:--</span>
+</header>
+<div id="note" hidden></div>
+<aside id="names" hidden>
+  <div class="bar" style="justify-content:space-between"><h2 style="margin:0">Call names</h2><button id="names-close" type="button">Close</button></div>
+  <p class="muted">What a person says for each scene and camera. OBS keeps its own names. One or two everyday words, no symbols or numbers, each starting with a different word. "Also say" takes other ways people say it, separated by commas.</p>
+  <ul id="names-problems"></ul>
+  <table><thead><tr><th>OBS name</th><th>Call it</th><th>Also say</th></tr></thead><tbody id="names-rows"></tbody></table>
+  <div class="bar" style="margin-top:12px"><button id="names-save" type="button">Save call names</button><span id="names-saved" class="muted"></span></div>
+</aside>
+
+<main>
+  <div class="stack">
+    <section>
+      <div id="monitors" class="monitors">
+        <div class="monitor preview" id="pv"><span class="tag">PREVIEW</span><div class="empty">No preview</div><span class="name"></span></div>
+        <div class="monitor program" id="pg"><span class="tag">PROGRAM</span><div class="empty">No picture yet</div><span class="name"></span></div>
+      </div>
+    </section>
+    <section class="bar">
+      <button id="take" type="button">TAKE</button>
+      <button id="next" type="button">Next part ▸</button>
+      <button id="safe" type="button">Safe scene</button>
+    </section>
+    <section class="card">
+      <h2>Scenes <span class="muted">· click to put up</span></h2>
+      <div id="scenes" class="strip"></div>
+    </section>
+    <section class="card">
+      <h2>Cameras <span class="muted" id="camnote">· click to cut</span></h2>
+      <div id="cameras" class="strip"></div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Run sheet</h2>
+      <div class="runrow"><div><div class="muted">Now</div><div class="now" id="now">Not started</div></div><div class="left" id="left"></div></div>
+      <div class="runrow" style="margin-top:8px"><div><span class="muted">Next </span><b id="nexttitle">—</b></div></div>
+    </section>
+    <section class="card">
+      <h2>Suggested takes <span class="muted">· Enter takes the top one, Esc lets it go</span></h2>
+      <ul id="suggestions"></ul>
+      <div id="nosuggest">Listening for cues. Nothing to suggest yet.</div>
+    </section>
+    <section class="card">
+      <h2>Transcript</h2>
+      <div class="bar" style="margin-bottom:10px">
+        <button id="mic" type="button">● Listen</button>
+        <button id="sample" type="button">Play a sample service</button>
+      </div>
+      <div id="transcript"><p class="muted">Press Listen and talk, or play the sample. Say "showtime next" or "showtime camera keys" to command.</p></div>
+    </section>
+    <section class="card">
+      <h2>Log</h2>
+      <ul id="log"></ul>
+    </section>
+  </div>
+</main>
+
+<script src="takes.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var token = location.hash.slice(1);
+  try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
+  var live = false;            // false: rehearsal, takes are only logged
+  var rd = null, obs = null, health = null, keys = [], frames = {}, suggestions = [], calls = [], callProblems = [];
+  var native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.showtime;   // the SHOWTIME app's window
+  var model = { name: null, down: false, retryAt: 0 }, recent = [];
+
+  function ask(method, path, body) {
+    var headers = { 'X-Kit-Token': token, 'X-Kit-Source': 'panel' };
+    if (body) headers['Content-Type'] = 'application/json';
+    return fetch(path, { method: method, cache: 'no-store', headers: headers, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); });
+  }
+  function log(text, kind) {
+    var li = document.createElement('li');
+    li.className = kind || '';
+    li.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '  ' + text;
+    $('log').prepend(li);
+    while ($('log').children.length > 200) $('log').lastChild.remove();   // a service-long session stays small
+  }
+  function note(text) { $('note').hidden = !text; $('note').textContent = text || ''; }
+  if (!token) note('This page is not paired. Open it from the address the spine prints (it ends in #, then the token).');
+
+  // ---- state from the spine ----
+  function pollRundown() {
+    return ask('GET', '/api/rundown').then(function (a) {
+      if (a.status === 401) return note('The pairing token was refused. Open the address the spine prints.');
+      if (a.status !== 200) return;
+      rd = a.data; obs = a.data.obs || null;
+      drawRun(); drawMonitors(); drawScenes();
+    }).catch(function () { obs = null; drawHealth(); });
+  }
+  function pollHealth() {
+    return ask('GET', '/api/health').then(function (a) { if (a.status === 200) { health = a.data; drawHealth(); drawCameras(); } }).catch(function () {});
+  }
+  function pollKeys() {
+    return ask('GET', '/api/keys').then(function (a) { if (a.status === 200) keys = a.data.keys || []; }).catch(function () {});
+  }
+  function pollCalls() {
+    return ask('GET', '/api/calls').then(function (a) {
+      if (a.status !== 200) return;
+      var before = JSON.stringify(calls);
+      calls = a.data.calls || []; callProblems = a.data.problems || [];
+      if (JSON.stringify(calls) !== before) { drawScenes(); drawCameras(); hints(); if ($('names').hidden) drawNames(); }
+    }).catch(function () {});
+  }
+  function callOf(kind, name) { var c = calls.filter(function (x) { return x.kind === kind && x.name === name; })[0]; return c ? c.call : name; }
+  // The words the recognizer is told to expect: call names, other ways to say them, the run sheet's parts.
+  function hints() {
+    if (!native) return;
+    var words = ['showtime', 'showtime next', 'showtime take'];
+    calls.forEach(function (c) { words.push(c.call); words = words.concat(c.say || []); });
+    ((rd && rd.parts) || []).forEach(function (p) { words.push(p.title); });
+    native.postMessage({ hints: words.filter(Boolean).slice(0, 100) });
+  }
+  function context() {
+    var follow = health && health.follow;
+    return {
+      current: rd && rd.current, next: rd && rd.next, parts: (rd && rd.parts) || [],
+      scenes: sceneNames(), live: obs && obs.live,
+      cameras: follow ? follow.cameras.map(function (c) { return { name: c.name, shows: c.shows }; }) : [],
+      showing: follow && follow.showing, calls: calls
+    };
+  }
+  function sceneNames() {
+    var cams = health && health.follow ? health.follow.scene : null;
+    return ((obs && obs.scenes) || []).filter(function (s) { return !/^LT: /.test(s) && s !== cams; });
+  }
+  function cameraNames() { return health && health.follow ? health.follow.cameras.map(function (c) { return c.name; }) : []; }
+
+  // ---- thumbnails ----
+  var busy = {};
+  var FRAMES_MOST = 24, turn = {};   // the spine answers at most 24 names a request (FRAMES_MOST in spine.py)
+  function fetchFrames(names, width, slot) {
+    names = names.filter(Boolean);
+    if (!names.length || busy[slot]) return;
+    if (names.length > FRAMES_MOST) {   // more sources than one request takes: a different 24 each time round
+      var from = (turn[slot] || 0) % names.length;
+      turn[slot] = from + FRAMES_MOST;
+      names = names.concat(names).slice(from, from + FRAMES_MOST);
+    }
+    busy[slot] = true;
+    var q = names.map(function (n) { return 'n=' + encodeURIComponent(n); }).join('&') + '&w=' + width;
+    ask('GET', '/api/frames?' + q).then(function (a) {
+      if (a.status === 200) Object.keys(a.data.frames || {}).forEach(function (n) { if (a.data.frames[n]) frames[slot + ':' + n] = a.data.frames[n]; });
+      drawMonitors(); drawScenes(); drawCameras();
+    }).catch(function () {}).then(function () { busy[slot] = false; });
+  }
+  function picture(el, src, label) {
+    var img = el.querySelector('img'), empty = el.querySelector('.empty');
+    if (src) {
+      if (!img) { img = document.createElement('img'); img.alt = label || ''; el.insertBefore(img, el.firstChild); }
+      if (img.getAttribute('src') !== src) img.src = src;
+      if (empty) empty.hidden = true;
+    } else {   // no picture of this source: never leave another source's picture under its name
+      if (img) img.remove();
+      if (empty) empty.hidden = false;
+    }
+  }
+
+  // ---- drawing ----
+  function drawHealth() {
+    var h = $('health');
+    if (!obs || !obs.connected) { h.innerHTML = '<span class="lamp down"></span>' + (obs ? 'OBS is not answering' : 'Cannot reach the spine'); return; }
+    var state = health ? health.state : 'ok', problems = health ? health.problems : [];
+    h.innerHTML = '';
+    var lamp = document.createElement('span'); lamp.className = 'lamp ' + state; h.appendChild(lamp);
+    h.appendChild(document.createTextNode(problems.length ? problems[0] + (problems.length > 1 ? ' (+' + (problems.length - 1) + ')' : '') : 'All good · ' + obs.live + ' on air'));
+    h.title = problems.join('\n');
+  }
+  function drawMonitors() {
+    var studio = obs && obs.studio;
+    $('monitors').className = 'monitors' + (studio ? '' : ' single');
+    $('pv').hidden = !studio;
+    $('take').disabled = !studio;
+    $('take').title = studio ? 'Send Preview to Program' : 'Studio Mode is off in OBS, so a scene goes straight to Program';
+    picture($('pg'), obs && frames['big:' + obs.live], obs && obs.live);
+    $('pg').querySelector('.name').textContent = (obs && obs.live) || '';
+    if (studio) { picture($('pv'), frames['big:' + obs.preview], obs.preview); $('pv').querySelector('.name').textContent = obs.preview || ''; }
+    $('title').textContent = rd && rd.show ? rd.show.title : '';
+  }
+  function suggestedTargets(action) {
+    return suggestions.filter(function (s) { return s.action === action; }).map(function (s) { return s.target; });
+  }
+  function drawStrip(box, names, slot, mark, onClick) {
+    var have = {};
+    Array.prototype.forEach.call(box.children, function (b) { have[b.dataset.name] = b; });
+    names.forEach(function (name, i) {
+      var b = have[name];
+      if (!b) {
+        b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.dataset.name = name;
+        b.innerHTML = '<div class="empty">…</div><span class="obs"></span><span class="name"></span>';
+        b.addEventListener('click', function () { onClick(name); });
+      }
+      if (box.children[i] !== b) box.insertBefore(b, box.children[i] || null);
+      delete have[name];
+      picture(b, frames[slot + ':' + name], name);
+      var call = callOf(slot === 'small' && box.id === 'cameras' ? 'camera' : 'scene', name);
+      b.querySelector('.name').textContent = call;
+      b.querySelector('.obs').textContent = call !== name ? name : '';
+      mark(b, name);
+    });
+    Object.keys(have).forEach(function (n) { have[n].remove(); });
+  }
+  function drawScenes() {
+    var sug = suggestedTargets('scene');
+    drawStrip($('scenes'), sceneNames(), 'small', function (b, name) {
+      b.classList.toggle('on-program', !!obs && obs.live === name);
+      b.classList.toggle('on-preview', !!obs && obs.studio && obs.preview === name && obs.live !== name);
+      b.classList.toggle('suggested', sug.indexOf(name) !== -1);
+    }, function (name) { act({ action: 'scene', target: name, label: 'Scene: ' + name }); });
+  }
+  function drawCameras() {
+    var follow = health && health.follow, sug = suggestedTargets('camera');
+    $('camnote').textContent = follow ? '· ' + follow.scene + (follow.on ? ' · following is on, a cut switches it off' : ' · click to cut') : '· no mixer, so no cameras';
+    drawStrip($('cameras'), cameraNames(), 'small', function (b, name) {
+      var cam = follow.cameras.filter(function (c) { return c.name === name; })[0] || {};
+      b.classList.toggle('on-program', follow.showing === name);
+      b.classList.toggle('suggested', sug.indexOf(name) !== -1);
+      var badge = b.querySelector('.badge');
+      var text = cam.picture === 'black' ? 'BLACK' : follow.showing === name ? 'UP' : '';
+      if (text && !badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); }
+      if (badge) { badge.textContent = text; badge.hidden = !text; badge.classList.toggle('dark', cam.picture === 'black'); }
+      b.title = cam.shows || '';
+    }, function (name) { act({ action: 'camera', target: name, label: 'Camera: ' + name }); });
+  }
+  function mmss(s) { var neg = s < 0; s = Math.abs(Math.round(s)); return (neg ? '-' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function drawRun() {
+    var c = rd && rd.current, n = rd && rd.next;
+    $('now').textContent = c ? c.title : rd && rd.run && rd.run.over ? 'The run is over' : 'Not started';
+    $('left').textContent = c ? mmss(c.leftSeconds) : '';
+    $('left').className = 'left' + (c && c.leftSeconds < 0 ? ' over' : '');
+    $('nexttitle').textContent = n ? n.title : '—';
+    // On the last part Next ends the run, which records when that part ended.
+    $('next').textContent = c ? (n ? 'Next part ▸' : 'End the service ▸') : n ? 'Start: ' + n.title : 'Next part ▸';
+    $('next').disabled = !n && !c;
+  }
+
+  // ---- suggestions ----
+  var TTL = 45000;
+  function offer(list) {
+    var now = Date.now();
+    list.forEach(function (s) {
+      var had = suggestions.filter(function (x) { return x.key === s.key; })[0];
+      if (had) { had.at = now; had.heard = s.heard || had.heard; return; }
+      // Remember which part was current when this was suggested, so a late or stale take can't move the wrong part.
+      if ((s.action === 'rundown.next' || s.action === 'rundown.jump') && s.from === undefined) s.from = rd && rd.current ? rd.current.itemId : null;
+      s.at = now; suggestions.unshift(s);
+    });
+    suggestions.sort(function (a, b) { return (b.at - a.at) / 10000 + (b.weight - a.weight); });
+    drawSuggestions();
+  }
+  function prune() {
+    var now = Date.now(), c = context();
+    suggestions = suggestions.filter(function (s) {
+      if (now - s.at > TTL) return false;
+      if (s.action === 'camera' && s.target === c.showing) return false;
+      if (s.action === 'scene' && s.target === c.live) return false;
+      if ((s.action === 'rundown.next' || s.action === 'rundown.jump') && c.current && c.current.itemId === s.target) return false;
+      return true;
+    });
+    drawSuggestions();
+  }
+  function drawSuggestions() {
+    var ul = $('suggestions'); ul.innerHTML = '';
+    suggestions.slice(0, 4).forEach(function (s, i) {
+      var li = document.createElement('li');
+      li.innerHTML = '<span class="weight"></span><div class="what"></div><div class="why"></div><div class="heard"></div><div class="acts"><button type="button" class="go"></button><button type="button" class="no">Not now</button></div>';
+      li.querySelector('.weight').textContent = Math.round(s.weight * 100) + '%';
+      li.querySelector('.what').textContent = s.label;
+      if (s.source === 'model') { var tag = document.createElement('span'); tag.className = 'src'; tag.textContent = 'MODEL'; li.querySelector('.what').prepend(tag); }
+      li.querySelector('.why').textContent = s.why;
+      li.querySelector('.heard').textContent = s.heard ? '“' + s.heard + '”' : '';
+      li.querySelector('.go').textContent = (live ? 'Take' : 'Take (rehearsal)') + (i === 0 ? '  ⏎' : '');
+      li.querySelector('.go').addEventListener('click', function () { accept(s); });
+      li.querySelector('.no').addEventListener('click', function () { dismiss(s); });
+      ul.appendChild(li);
+    });
+    $('nosuggest').hidden = suggestions.length > 0;
+    drawScenes(); drawCameras();
+  }
+  function dismiss(s) { suggestions = suggestions.filter(function (x) { return x !== s; }); log('Let go: ' + s.label); drawSuggestions(); }
+  function accept(s) { suggestions = suggestions.filter(function (x) { return x !== s; }); drawSuggestions(); act(s, true); }
+
+  // ---- doing ----
+  function act(s, suggested) {
+    var label = (suggested ? 'Suggested take: ' : '') + s.label;
+    if (!live) { log('Would take ' + label + ' (rehearsal)', 'would'); flash(s); return; }
+    var c = rd && rd.current, call, from = s.from !== undefined ? s.from : (c ? c.itemId : null);
+    if (s.action === 'rundown.next' || s.action === 'rundown.jump') {
+      // A suggestion made for another moment of the service is stale: refuse it rather than move the wrong part.
+      if (s.from !== undefined && from !== (c ? c.itemId : null)) { log(label + ': stale, the service has moved on', 'err'); return; }
+      if (s.action === 'rundown.next' && s.target && (!rd || !rd.next || rd.next.itemId !== s.target)) { log(label + ': stale, that is no longer the next part', 'err'); return; }
+    }
+    if (s.action === 'rundown.next') call = ask('POST', '/api/rundown', { command: 'rundown.next', itemId: from });
+    else if (s.action === 'rundown.jump') call = ask('POST', '/api/rundown', { command: 'rundown.jump', itemId: from, to: s.target });
+    else if (s.action === 'camera') call = ask('POST', '/api/camera', { name: s.target });
+    else if (s.action === 'safe') call = ask('POST', '/api/safe', { itemId: c ? c.itemId : null });
+    else if (s.action === 'scene') call = ask('POST', '/api/scene', { name: s.target });
+    else if (s.action === 'take') {
+      var k = keys.filter(function (x) { return x.does === 'take'; })[0];
+      if (!k) { log('No key does ' + s.label, 'err'); return; }
+      call = ask('POST', '/api/press', { key: k.key, does: k.does, target: k.target || undefined });
+    }
+    call.then(function (a) {
+      if (a.status === 200) log('Took ' + label, 'done'); else log(label + ': ' + (a.data.error || 'refused (' + a.status + ')'), 'err');
+      pollRundown(); pollHealth();
+    }).catch(function () { log(label + ': the spine did not answer', 'err'); });
+  }
+  function flash(s) {
+    var box = s.action === 'camera' ? $('cameras') : s.action === 'scene' ? $('scenes') : null;
+    var b = box && Array.prototype.filter.call(box.children, function (x) { return x.dataset.name === s.target; })[0];
+    if (b) { b.animate([{ transform: 'scale(1.06)' }, { transform: 'scale(1)' }], 400); }
+  }
+
+  // ---- transcript ----
+  var interimEl = null;
+  function heard(text, final) {
+    var box = $('transcript');
+    if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains('muted')) box.innerHTML = '';
+    if (!interimEl) { interimEl = document.createElement('p'); box.appendChild(interimEl); }
+    interimEl.textContent = text;
+    interimEl.className = final ? '' : 'interim';
+    if (final) {
+      var cmd = Takes.command(text, context());
+      if (cmd) { interimEl.className = 'cmd'; obey(cmd); }
+      else { offer(Takes.suggest(text, context())); askModel(text); }
+      interimEl = null;
+    }
+    while (box.children.length > 200) box.firstChild.remove();
+    box.scrollTop = box.scrollHeight;
+  }
+  // The second tier: the local model picks from the takes open now. It answers in a second or two.
+  var asking = null;
+  function askModel(line) {
+    recent.push(line); recent = recent.slice(-8);
+    if (model.down && Date.now() < model.retryAt) return;
+    clearTimeout(asking);
+    asking = setTimeout(function () {
+      var from = rd && rd.current ? rd.current.itemId : null;   // the part the model is answering about
+      ask('POST', '/api/decide', { lines: recent }).then(function (a) {
+        if (a.status === 503) { model = { name: null, down: true, retryAt: Date.now() + 60000 }; drawDecider(a.data.error); return; }
+        if (a.status !== 200) return;
+        model = { name: a.data.model, down: false, retryAt: 0, ms: a.data.ms };
+        drawDecider();
+        if (a.data.suggestion) { a.data.suggestion.from = from; offer([a.data.suggestion]); }
+      }).catch(function () {});
+    }, 1200);
+  }
+  function drawDecider(why) {
+    var d = $('decider');
+    d.textContent = model.name ? 'Rules + ' + model.name + (model.ms ? ' · ' + (model.ms / 1000).toFixed(1) + 's' : '') : 'Rules only';
+    d.className = 'chip' + (model.name ? ' on' : '');
+    d.title = why || (model.name ? 'Cue rules answer at once; the local model picks from the takes open now.' : 'Set a local model in the mixer file for model suggestions.');
+  }
+  function obey(cmd) {
+    var top = suggestions[0];
+    if (cmd.do === 'accept') return top ? accept(top) : log('Nothing to take');
+    if (cmd.do === 'dismiss') return top ? dismiss(top) : null;
+    if (cmd.do === 'rundown.next') return act({ action: 'rundown.next', label: 'Next part' });
+    if (cmd.do === 'take') return act({ action: 'take', label: 'Take' });
+    if (cmd.do === 'safe') return act({ action: 'safe', label: 'Safe scene' });
+    if (cmd.do === 'camera') return act({ action: 'camera', target: cmd.target, label: 'Camera: ' + (cmd.call || cmd.target) });
+    if (cmd.do === 'scene') return act({ action: 'scene', target: cmd.target, label: 'Scene: ' + (cmd.call || cmd.target) });
+    log('Did not understand "' + cmd.heard + '"', 'err');
+  }
+
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, listening = false;
+  // In the SHOWTIME app the Mac listens on the device, with the call names as hints (see app/Showtime).
+  window.showtimeHeard = function (text, final) { heard(String(text), !!final); };
+  window.showtimeListening = function (on, error) {
+    listening = !!on;
+    $('mic').classList.toggle('on', listening);
+    $('mic').textContent = listening ? '■ Stop listening' : '● Listen';
+    if (error) log('Listening: ' + error, 'err');
+  };
+  $('mic').addEventListener('click', function () {
+    if (native) { hints(); native.postMessage({ listen: !listening }); return; }
+    if (!Recognition) return note('This browser has no speech recognition. Open the panel in Chrome or Safari, or play the sample.');
+    if (listening) { listening = false; rec && rec.stop(); return; }
+    rec = new Recognition();
+    rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US';
+    rec.onresult = function (e) {
+      for (var i = e.resultIndex; i < e.results.length; i++) heard(e.results[i][0].transcript.trim(), e.results[i].isFinal);
+    };
+    rec.onerror = function (e) { if (e.error !== 'no-speech') log('Listening: ' + e.error, 'err'); if (e.error === 'not-allowed') listening = false; };
+    rec.onend = function () { if (listening) { try { rec.start(); } catch (x) {} } else { $('mic').classList.remove('on'); $('mic').textContent = '● Listen'; } };
+    listening = true; rec.start();
+    $('mic').classList.add('on'); $('mic').textContent = '■ Stop listening';
+    log('Listening on this computer\'s microphone');
+  });
+
+  var playing = null;
+  $('sample').addEventListener('click', function () {
+    if (playing) { clearTimeout(playing); playing = null; $('sample').textContent = 'Play a sample service'; return; }
+    var lines = Takes.SAMPLE.slice(), line = null, at = 0;
+    $('sample').textContent = 'Stop the sample';
+    (function step() {
+      if (!line) { line = lines.shift(); at = 0; if (!line) { playing = null; $('sample').textContent = 'Play a sample service'; return; } }
+      at = Math.min(line.length, at + 6 + Math.floor(Math.random() * 6));
+      var done = at >= line.length;
+      heard(line.slice(0, at), done);
+      if (done) line = null;
+      playing = setTimeout(step, done ? 2600 : 90);
+    })();
+  });
+
+  // ---- call names ----
+  function drawNames() {
+    var tb = $('names-rows'); tb.innerHTML = '';
+    calls.forEach(function (c) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td><div class="o"></div><div class="muted k"></div></td><td><input class="c"><div class="bad"></div></td><td><input class="s"></td>';
+      tr.querySelector('.o').textContent = c.name;
+      tr.querySelector('.k').textContent = c.kind + (c.set ? '' : ' · made from its OBS name');
+      tr.querySelector('.c').value = c.call; tr.querySelector('.c').dataset.name = c.name; tr.querySelector('.c').dataset.made = c.set ? '' : c.call;
+      tr.querySelector('.s').value = (c.say || []).join(', ');
+      tr.querySelector('.bad').textContent = callProblems.filter(function (p) { return p.name === c.name; }).map(function (p) { return p.problem; }).join(' ');
+      tb.appendChild(tr);
+    });
+    var ul = $('names-problems'); ul.innerHTML = '';
+    if (!callProblems.length) { var ok = document.createElement('li'); ok.style.color = 'var(--ok)'; ok.textContent = 'Every call name meets the standard.'; ul.appendChild(ok); }
+    else callProblems.forEach(function (p) { var li = document.createElement('li'); li.textContent = p.name + ': ' + p.problem; ul.appendChild(li); });
+  }
+  $('names-open').addEventListener('click', function () { drawNames(); $('names').hidden = false; });
+  $('names-close').addEventListener('click', function () { $('names').hidden = true; });
+  $('names-save').addEventListener('click', function () {
+    var entries = {};
+    Array.prototype.forEach.call($('names-rows').querySelectorAll('tr'), function (tr) {
+      var c = tr.querySelector('.c'), say = tr.querySelector('.s').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      var call = c.value.trim();
+      if (call === c.dataset.made) call = '';   // left as made: keep following the OBS name
+      if (call || say.length) entries[c.dataset.name] = { call: call, say: say };
+    });
+    ask('PUT', '/api/calls', { calls: entries }).then(function (a) {
+      if (a.status !== 200) { $('names-saved').textContent = a.data.error || 'Not saved.'; return; }
+      calls = a.data.calls; callProblems = a.data.problems; drawNames(); drawScenes(); drawCameras(); hints();
+      $('names-saved').textContent = 'Saved.'; log('Call names saved');
+    });
+  });
+
+  // ---- controls ----
+  $('mode').addEventListener('click', function () {
+    live = !live;
+    $('mode').textContent = live ? 'LIVE · takes go to OBS' : 'Rehearsal';
+    $('mode').className = live ? 'live' : '';
+    log(live ? 'Live: takes now go to OBS' : 'Rehearsal: takes are only logged');
+    drawSuggestions();
+  });
+  $('take').addEventListener('click', function () { act({ action: 'take', label: 'Take' }); });
+  $('next').addEventListener('click', function () { act({ action: 'rundown.next', label: 'Next part' }); });
+  $('safe').addEventListener('click', function () { act({ action: 'safe', label: 'Safe scene' }); });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'Enter' && suggestions[0] && !(e.target.tagName === 'BUTTON' && e.target !== document.body)) { e.preventDefault(); accept(suggestions[0]); }
+    if (e.key === 'Escape' && suggestions[0]) dismiss(suggestions[0]);
+  });
+
+  function tick() { $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  tick(); setInterval(tick, 1000);
+  pollKeys(); pollHealth(); pollRundown(); pollCalls(); drawDecider();
+  setInterval(pollCalls, 10000);
+  setInterval(pollRundown, 1000);
+  setInterval(pollHealth, 3000);
+  setInterval(pollKeys, 10000);
+  // Pictures are asked for only while the page is in view: each one is drawn by OBS on its render thread.
+  setInterval(function () { if (obs && obs.connected && !document.hidden) fetchFrames([obs.live, obs.studio ? obs.preview : null], 640, 'big'); }, 700);
+  setInterval(function () { if (obs && obs.connected && !document.hidden) fetchFrames(sceneNames().concat(cameraNames()), 240, 'small'); }, 2000);
+  setInterval(function () { offer(Takes.timing(context())); prune(); }, 5000);
+})();
+</script>

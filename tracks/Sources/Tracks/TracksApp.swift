@@ -1,0 +1,361 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main struct TracksApp: App {
+    var body: some Scene {
+        Window("SHOWTIME Tracks", id: "tracks") {
+            Mixer().preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1050, height: 820)
+    }
+}
+
+private let mint = Color(red: 0.32, green: 0.93, blue: 0.76)
+private let colors: [Color] = [mint, .purple, .orange, .cyan, .pink]
+
+private let simulated = CommandLine.arguments.contains("--simulate-usb")
+private let simulation = USBDevice(id: 9999, uid: "simulation", stream: 9998,
+    name: "Simulation only", manufacturer: "SHOWTIME", channels: 24, rate: 48000)
+
+struct Mixer: View {
+    @StateObject private var player = Player(
+        offlineOnly: simulated || CommandLine.arguments.contains("--offline"),
+        benchEnabled: CommandLine.arguments.contains("--usb-bench"))
+    @State private var devices: [USBDevice] = []
+    @State private var showHAL = false
+    @State private var confirmArm = false
+    @State private var renderTask: Task<Void, Never>?
+    @State private var result: String?
+    @State private var title = "No song loaded"
+    @State private var demoTask: Task<Void, Never>?
+    private var preparing: Bool { demoTask != nil }
+    @State private var demoFolder: URL?
+    @State private var error: String?
+    @State private var picking = false
+    @State private var scrubbing = false
+    @State private var preview = 0.0
+
+    var body: some View {
+        VStack(spacing: 22) {
+            HStack {
+                Image(systemName: "waveform").foregroundStyle(mint).font(.title)
+                Text("SHOWTIME").bold().tracking(2)
+                Text("Tracks").foregroundStyle(.secondary)
+                Spacer()
+                Button("Load demo", action: demo)
+                Button("Open stems…") { picking = true }
+                    .keyboardShortcut("o")
+            }
+            .controlSize(.large)
+            .disabled(preparing || player.playing)
+            routing
+            if player.mode != .split { transport }
+            HStack(spacing: 12) {
+                Text("MIXER").tracking(2).bold()
+                Text("\(player.stems.count) stems").foregroundStyle(.secondary)
+                Spacer()
+                Group {
+                    Text("Mute").frame(width: 36)
+                    Text("Solo").frame(width: 36)
+                    Text("Volume").frame(width: 166)
+                    Color.clear.frame(width: 60, height: 1)
+                }.foregroundStyle(.secondary)
+            }.font(.caption)
+            if player.stems.isEmpty {
+                ContentUnavailableView("Choose stems for one song", systemImage: "waveform.badge.plus",
+                    description: Text("Select aligned WAV or AIFF files together, or try the four-part demo."))
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(player.stems.indices, id: \.self) { row($0) }
+                    }
+                }
+            }
+            HStack {
+                Label(outputStatus, systemImage: "speaker.wave.2")
+                Spacer()
+                Text("Rehearsal only · Verify every stem before use")
+            }.font(.callout).foregroundStyle(.secondary)
+        }
+        .disabled(renderTask != nil)
+        .onAppear { if player.mode == .usb { refresh() } }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if player.mode == .usb { refresh() }
+        }
+        .onChange(of: player.stems) { _, _ in result = nil }
+        .padding(32)
+        .frame(minWidth: 850, minHeight: 630)
+        .background(Color(red: 0.065, green: 0.073, blue: 0.094))
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .aiff],
+                      allowsMultipleSelection: true) { result in
+            do {
+                let urls = try result.get()
+                guard let first = urls.first else { return }
+                try player.load(urls)
+                title = urls.count == 1 ? first.deletingPathExtension().lastPathComponent :
+                    first.deletingLastPathComponent().lastPathComponent
+                clearDemo()
+            } catch { self.error = error.localizedDescription }
+        }
+        .alert("Tracks", isPresented: Binding(get: { error != nil || player.playbackError != nil },
+              set: { if !$0 { error = nil; player.playbackError = nil } })) {
+            Button("OK") {}
+        } message: { Text(error ?? player.playbackError ?? "") }
+        .onDisappear { renderTask?.cancel(); demoTask?.cancel(); player.unload(); clearDemo() }
+    }
+
+    private var routing: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("Output", selection: Binding(get: { player.mode }, set: {
+                    result = nil
+                    player.setMode($0)
+                    refresh()
+                })) {
+                    ForEach(OutputMode.allCases, id: \.self) { Text($0.rawValue) }
+                }.pickerStyle(.segmented).frame(width: 475).disabled(preparing)
+                Spacer()
+                if player.mode == .split {
+                    Group {
+                        Button("Check split") { render(nil) }
+                        Button("Save WAV…", action: save)
+                    }.disabled(preparing || player.stems.isEmpty)
+                } else if player.mode == .stereo {
+                    Text("Cue unavailable · excluded from stereo").foregroundStyle(.orange)
+                }
+            }
+            if player.mode == .split {
+                Text(preparing ? "Preparing demo…" : title).font(.headline).lineLimit(1)
+                Text("L  Music   /   R  Click + guide     •     Stereo is downmixed to mono on each side.")
+                Text("One stereo file, not independent multichannel routing. Never send a summed mix to FOH.")
+                    .foregroundStyle(.orange)
+                Text(renderTask != nil ? "Rendering…" : result ?? "Check the full song silently, with current mute, solo and gain.")
+                    .monospacedDigit()
+            }
+            if player.mode == .usb { usbPanel }
+            if player.stems.contains(where: { $0.role == .unassigned }) {
+                Text("Assign every stem. Only mark files Music after checking they contain no cues.")
+                    .foregroundStyle(.orange)
+            }
+        }.font(.callout)
+    }
+
+    private var outputStatus: String {
+        if player.mode == .split || player.offlineOnly { return "Offline · No device playback" }
+        if player.mode == .stereo { return player.benchEnabled ? "Stereo disabled in bench mode" : "System output · Music only" }
+        if player.playing { return "USB running · −5 dBFS ceiling" }
+        if player.preparingUSB { return "Preparing USB · No playback" }
+        return player.armed ? "USB armed · −5 dBFS ceiling" : "USB disarmed"
+    }
+
+    private func refresh() {
+        let current = simulated ? [simulation] : USBDevice.available()
+        if current != devices { devices = current }
+        if let selected = player.device, !current.contains(selected) {
+            renderTask?.cancel()
+            result = nil
+        }
+        player.refreshUSB(current)
+    }
+
+    private var usbPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Device", selection: Binding(get: { player.device }, set: {
+                    result = nil
+                    player.selectUSB($0)
+                })) {
+                    Text(devices.isEmpty ? "No supported USB interface" : "Select USB interface…")
+                        .tag(nil as USBDevice?)
+                    ForEach(devices, id: \.self) { device in
+                        Text(device.label).tag(Optional(device))
+                    }
+                }.frame(maxWidth: 465)
+                Spacer()
+                Button("Check silently") {
+                    result = "Checking silently…"
+                    renderTask = Task {
+                        defer { renderTask = nil }
+                        do {
+                            let peaks = try await player.previewUSB()
+                            let active = peaks.indices.filter { peaks[$0] > 0 }.map { String($0+1) }
+                            result = "Simulated signal · " + (active.isEmpty ? "silent" : "outputs " + active.joined(separator: ", "))
+                        } catch is CancellationError { result = nil }
+                        catch { result = nil; self.error = error.localizedDescription }
+                    }
+                }.disabled(player.playing || player.usbProblem != nil)
+                if player.benchEnabled {
+                    Button(player.preparingUSB ? "Cancel preload" : player.armed ? "Disarm" : "Arm USB…") {
+                        if player.armed || player.preparingUSB { player.stop() } else { confirmArm = true }
+                    }.disabled(player.playing || player.usbProblem != nil)
+                    .alert("Arm for one supervised play?", isPresented: $confirmArm) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Arm USB") {
+                            do { try player.armUSB() } catch { self.error = error.localizedDescription }
+                        }
+                    } message: {
+                        Text("Fixed attenuation removed. The same settings can now be 40 dB louder. Verify speaker isolation, low gain and cue routing. USB peaks are capped at −5 dBFS. Play starts audio.")
+                    }
+                } else { Text("USB playback locked").foregroundStyle(.orange) }
+            }
+            Text(player.usbNotice ?? player.usbProblem ?? result ?? "Music in stereo · Cue in mono · −5 dBFS ceiling")
+                .foregroundStyle(player.usbProblem == nil ? mint : .orange)
+            HStack {
+                Button("HAL diagnostics") { showHAL = true }
+                    .popover(isPresented: $showHAL) { HALPanel(player: player) }
+                Text(player.halReport?.summary ?? "No HAL measurements")
+                if let fault = player.halReport?.fault {
+                    Text(fault).foregroundStyle(.orange).lineLimit(1)
+                }
+            }
+            Text(player.device?.isCQ == true ?
+                "CQ-18T USB returns · 21/22 unavailable · Cue on 1–16 only. Mixer routing unverified." :
+                "Choose a stereo pair per Music stem and a separate mono output per Cue. Physical routing unverified.")
+                .foregroundStyle(.secondary)
+        }.disabled(preparing)
+    }
+
+    private func save() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.wav]
+        panel.nameFieldStringValue = "Split - Music L - Cue R.wav"
+        panel.message = "Choose a new filename. Existing files will not be replaced."
+        if panel.runModal() == .OK, let url = panel.url { render(url) }
+    }
+
+    private func render(_ destination: URL?) {
+        let job = SplitRender(stems: player.stems)
+        result = nil
+        renderTask = Task {
+            defer { renderTask = nil }
+            let worker = Task.detached { try job.run(to: destination) }
+            do {
+                let report = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                result = (destination == nil ? "" : "Saved  •  ") + report.summary
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private var transport: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 14) {
+                Button {
+                    do {
+                        if player.playing { player.pause() } else { try player.play() }
+                    } catch { self.error = error.localizedDescription }
+                } label: {
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                        .font(.title2).frame(width: 52, height: 52)
+                        .foregroundStyle(.black).background(mint, in: Circle())
+                }.keyboardShortcut(.space, modifiers: [])
+                    .disabled(player.mode == .usb && !player.playing && !player.armed)
+                    .accessibilityLabel(player.playing ? "Pause" : "Play")
+                Button { player.stop() } label: {
+                    Image(systemName: "stop.fill").font(.title3).frame(width: 36, height: 36)
+                }.accessibilityLabel("Stop")
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(preparing ? "Preparing demo…" : title).font(.title2.bold()).lineLimit(1)
+                    Text(player.playing ? "PLAYING" : player.position > 0 ? "PAUSED" : "STOPPED")
+                        .font(.caption.bold()).tracking(1.5).foregroundStyle(mint)
+                }
+                Spacer()
+                Text(clock(scrubbing ? preview : player.position)).font(.system(size: 30, weight: .medium))
+                Text("/  " + clock(player.duration)).foregroundStyle(.secondary)
+            }.buttonStyle(.plain).monospacedDigit()
+            Slider(value: Binding(
+                get: { scrubbing ? preview : player.position },
+                set: { if scrubbing { preview = $0 } else { player.seek($0) } }
+            ), in: 0...max(0.001, player.duration), onEditingChanged: { editing in
+                if editing { preview = player.position } else { player.seek(preview) }
+                scrubbing = editing
+            })
+                .accessibilityLabel("Song position").tint(mint)
+        }
+        .disabled(player.duration == 0 || preparing || player.offlineOnly ||
+                  (player.mode == .stereo && player.benchEnabled) ||
+                  player.stems.contains(where: { $0.role == .unassigned }))
+        .padding(24).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func row(_ i: Int) -> some View {
+        let stem = player.stems[i]
+        let color = colors[i % colors.count]
+        return HStack(spacing: 12) {
+            Capsule().fill(color).frame(width: 4, height: 29)
+            Text(String(format: "%02d", i+1)).monospacedDigit().foregroundStyle(.secondary)
+            Text(stem.name).font(.headline).lineLimit(1).help(stem.name)
+            Spacer()
+            if player.mode == .usb {
+                Picker("Output for " + stem.name, selection: Binding(
+                    get: { player.outputs.indices.contains(i) ? player.outputs[i] : 0 },
+                    set: { result = nil; player.mapUSB($0, to: i) }
+                )) {
+                    Text("Unassigned").tag(0)
+                    if let device = player.device {
+                        ForEach(device.options(stem.role), id: \.self) { first in
+                            Text(device.channelName(first, role: stem.role)).tag(first)
+                        }
+                    }
+                }.labelsHidden().frame(width: 142)
+                    .disabled(player.device == nil || stem.role == .unassigned || player.playing)
+            }
+            Picker("Route", selection: Binding(get: { stem.role }, set: { player.assign($0, to: i) })) {
+                ForEach(Role.allCases, id: \.self) { Text($0.rawValue) }
+            }.labelsHidden().frame(width: 105)
+                .disabled(Role.initial(stem.name) == .cue || player.playing)
+                .help("Click, guide, count-in, cue, split and metronome names are locked to Cue.")
+            Group {
+                mixButton("M", stem.muted, .orange) { player.toggleMute(i) }
+                    .accessibilityLabel("Mute " + stem.name)
+                mixButton("S", stem.solo, mint) { player.toggleSolo(i) }
+                    .accessibilityLabel("Solo " + stem.name)
+                Slider(value: Binding(get: { player.stems.indices.contains(i) ? player.stems[i].volume : 0 },
+                                      set: { player.setVolume(i, $0) }), in: 0...1)
+                    .frame(width: 166).tint(color).accessibilityLabel(stem.name + " volume")
+                Text("\(Int((stem.volume * 100).rounded()))%").monospacedDigit()
+                    .frame(width: 48, alignment: .trailing)
+            }.disabled(stem.role == .cue && player.mode == .stereo)
+        }.padding(12).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func mixButton(_ label: String, _ active: Bool, _ color: Color,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).bold().frame(width: 36, height: 30)
+                .foregroundStyle(active ? .black : .white)
+                .background(active ? color : .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+        }.buttonStyle(.plain).accessibilityValue(active ? "On" : "Off")
+    }
+
+    private func clock(_ seconds: Double) -> String {
+        String(format: "%02d:%02d", Int(seconds)/60, Int(seconds)%60)
+    }
+
+    private func clearDemo() {
+        if let demoFolder { try? FileManager.default.removeItem(at: demoFolder) }
+        demoFolder = nil
+    }
+
+    private func demo() {
+        demoTask = Task {
+            defer { demoTask = nil }
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                let urls = try await Task.detached { try Demo.write(to: folder, rate: 48000) }.value
+                try Task.checkCancellation()
+                try player.load(urls)
+                clearDemo()
+                demoFolder = folder
+                for i in 0..<3 { player.assign(.music, to: i) }
+                title = "First Light  ·  96 BPM"
+            } catch {
+                try? FileManager.default.removeItem(at: folder)
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}

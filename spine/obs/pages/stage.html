@@ -1,0 +1,1360 @@
+<!doctype html>
+<!-- Streamer Kit: the Stage app, the one page a person opens. Plan a show by answering four
+     questions, run it from the Service tab, and press the kit's keys on the Keys tab. A line at the
+     top says what to do next. tools/remote.py serves this page and is the only thing it talks to;
+     that program holds the connection to OBS and this page never sees the OBS password. A device
+     is paired with a token, kept under the name the phone remote used, so a phone paired with that
+     page is paired with this one. It works on a phone, as a custom browser dock inside OBS, and on
+     a desktop. The Keys tab is drawn by keys.js; remote.html, the phone remote's old address,
+     opens this page on that tab.
+
+     Every time and every sum shown here is worked out by the server (tools/rundown.py). This page
+     only writes them out.
+
+     The look follows vibery:SHOWTIME's panel rules and its Booth colours: flat, nothing moves,
+     64 px primary buttons, and red for one thing, the key of the scene that is on air. It has no
+     control that starts or ends a broadcast.
+
+     Safe scene is always on: it is not switched off when OBS seems away and it does not wait for
+     another press. When the server says the run was left for hours, Service asks whether to carry
+     on from the part it is on or start over, in place of Next item and Back. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stage</title>
+<style>
+  /* vibery:SHOWTIME's Booth colours, by their token names. */
+  :root {
+    --ground: #0f1620; --surface: #172230; --raised: #1f2d3f; --hairline: #3a4f69; --control-border: #7f93ad;
+    --ink: #f6efe0; --ink-muted: #a9b4c2; --action-fill: #f6efe0; --on-action-fill: #0f1620;
+    --brand: #2b5383; --on-brand: #f6efe0; --ok: #6cb6f5; --warn: #f5b83d; --fault: #ff8a5c; --focus: #ffffff;
+    --live: #d5353b; --on-live: #ffffff;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/22px var(--sans); -webkit-text-size-adjust: 100%; }
+  .app { max-width: 1120px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 0; min-height: 52px; }
+  header b { font-size: 17px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+  .clock { margin-left: auto; font: 500 17px/22px var(--mono); white-space: nowrap; }
+  /* The line at the top: what to do next, and a button that goes there. */
+  #todo { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
+  #todo-go { flex: none; }
+  .tabs { display: flex; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: 1 0 auto; height: 44px; border-radius: 10px; font-size: 15px; font-weight: 500; color: var(--ink-muted); background: var(--ground); }
+  /* The status strip: one line on every tab that says whether the show's parts are working. */
+  #health { display: flex; flex-wrap: wrap; gap: 6px 8px; width: 100%; margin: 0 0 12px; padding: 8px 10px; min-height: 44px; text-align: left; font-weight: 500; background: var(--surface); border-color: var(--hairline); }
+  #health .check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin-right: 10px; }
+  #health .problem { flex-basis: 100%; color: var(--warn); white-space: normal; }
+  .lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ink-muted); }
+  .lamp.ok { background: var(--ok); } .lamp.warn { background: var(--warn); } .lamp.fault { background: var(--fault); }
+  .frame { display: block; width: 100%; height: calc(100vh - 220px); min-height: 560px; border: 0; border-radius: 10px; background: var(--ground); }
+  #checks { list-style: none; margin: 12px 0 0; padding: 0; }
+  #checks li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+  #checks li .lamp { margin-top: 6px; }
+  #problems { margin: 12px 0 0; padding-left: 20px; color: var(--warn); }
+  .tabs button[aria-selected="true"] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); font-weight: 700; }
+  button { margin: 0; padding: 0 14px; min-height: 44px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--raised); color: var(--ink); font: 600 15px/20px var(--sans); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button:active:not(:disabled) { border-color: var(--ink); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  button:disabled { color: var(--ink-muted); background: var(--ground); border-color: var(--hairline); cursor: default; }
+  /* The primary action: 64 px, the plain action fill. */
+  button.big { height: 64px; border-radius: 22px; font-size: 20px; line-height: 24px; }
+  button.primary { background: var(--action-fill); color: var(--on-action-fill); border-color: var(--control-border); font-weight: 700; }
+  button.primary:active:not(:disabled) { border-color: var(--on-action-fill); }
+  button.primary:disabled { background: var(--ground); color: var(--ink-muted); border-color: var(--hairline); }
+  .label { font: 500 13px/18px var(--sans); letter-spacing: 0.01em; color: var(--ink-muted); margin: 0; }
+  .note { margin: 12px 0 0; min-height: 22px; color: var(--warn); }
+  #status { margin: 12px 0 0; color: var(--fault); }
+  .panel { border: 1px solid var(--hairline); border-radius: 16px; background: var(--surface); padding: 16px; }
+  .btns { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; margin-top: 16px; }
+  .warn { color: var(--warn); }
+  code { font: 13px/18px var(--mono); overflow-wrap: anywhere; }
+
+  /* ---- Service ---- */
+  #service { padding-top: 16px; }
+  .now h1 { font-size: 34px; line-height: 38px; font-weight: 600; letter-spacing: -0.02em; margin: 4px 0 12px; overflow-wrap: anywhere; }
+  .time { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font: 500 20px/24px var(--mono); }
+  .say { margin: 12px 0 0; }
+  .aside { margin: 8px 0 0; color: var(--warn); }
+  .now button { margin-top: 12px; width: 100%; }
+  .next { margin-top: 12px; padding: 12px 16px; border: 1px solid var(--hairline); border-radius: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .next b { display: block; font-size: 17px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+  .next .figure { font: 500 15px/22px var(--mono); color: var(--ink-muted); white-space: nowrap; }
+  #why { margin: 8px 0 0; color: var(--ink-muted); }
+  /* A run left for hours: what it is on, and the two things to do with it, in place of Next item and Back. */
+  #old { margin-top: 12px; border-color: var(--warn); }
+  #old p { margin: 0 0 12px; }
+  #old button { display: block; width: 100%; height: auto; min-height: 64px; padding: 8px 14px; margin-bottom: 12px; overflow-wrap: anywhere; }
+  #old #old-hint { margin: 0; color: var(--ink-muted); }
+  .section { margin: 20px 0 8px; display: flex; justify-content: space-between; gap: 12px; }
+  .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .keys button { min-height: 56px; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .keys .state { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink-muted); }
+  .keys button.on { border: 2px solid var(--ink); }
+  .keys button.on .state { color: var(--ink); }
+  .keys button.muted { border: 2px solid var(--warn); }
+  .keys button.muted .state { color: var(--warn); }
+  .list { border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; }
+  .list button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-top: 1px solid var(--hairline); border-radius: 0; background: var(--ground); color: var(--ink-muted); font-weight: 400; text-align: left; }
+  .list button:first-child { border-top: 0; }
+  .list button.cur { color: var(--ink); font-weight: 700; background: var(--surface); }
+  .list button[aria-pressed="true"] { background: var(--raised); color: var(--ink); }
+  .list .figure { font: 500 15px/22px var(--mono); white-space: nowrap; }
+  #goto { width: 100%; margin-top: 8px; }
+  .foot { margin-top: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font: 500 15px/22px var(--mono); color: var(--ink-muted); }
+  #safe { width: 100%; margin-top: 20px; height: 56px; font-size: 17px; background: var(--ground); border-color: var(--warn); color: var(--warn); }
+  #again { margin-top: 12px; width: 100%; background: var(--ground); color: var(--ink-muted); font-weight: 500; }
+  #confirm { margin-top: 12px; }
+  #confirm p { margin: 0; }
+
+  /* ---- Plan ---- */
+  #plan { padding-top: 16px; max-width: 640px; margin: 0 auto; }
+  .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+  .steps button { width: 100%; padding: 0 4px; font-size: 13px; font-weight: 500; color: var(--ink-muted); background: var(--ground); }
+  .steps button[aria-current="step"] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); font-weight: 700; }
+  .q { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; margin: 4px 0 16px; }
+  .field { display: block; margin-bottom: 12px; }
+  .field > span { display: flex; justify-content: space-between; gap: 12px; font: 500 13px/18px var(--sans); color: var(--ink-muted); margin-bottom: 4px; }
+  input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface); color: var(--ink); font: 17px/22px var(--sans); }
+  .hint { margin: 0 0 12px; color: var(--ink-muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .part { border: 1px solid var(--hairline); border-radius: 16px; background: var(--surface); margin-bottom: 12px; }
+  .part-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 12px 16px 0; border: 0; background: var(--surface); border-radius: 16px; text-align: left; font-size: 17px; line-height: 22px; }
+  .part-title { overflow-wrap: anywhere; }
+  .pill { flex: none; font: 500 13px/18px var(--mono); border: 1px solid var(--control-border); border-radius: 6px; padding: 3px 8px; }
+  .meta { margin: 4px 16px 12px; color: var(--ink-muted); }
+  .edit { padding: 4px 16px 16px; border-top: 1px solid var(--hairline); }
+  .edit .field:first-child { margin-top: 12px; }
+  .edit .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .edit .row button { padding: 0 4px; }
+  .sum { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font: 500 15px/22px var(--mono); margin: 16px 0 0; }
+  #offer { margin-top: 12px; }
+  #offer p { margin: 0 0 12px; }
+  #offer button { width: 100%; }
+  #problems { margin: 12px 0 0; padding: 0; list-style: none; color: var(--warn); }
+  #add { width: 100%; margin-top: 16px; }
+  #kinds { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #kinds button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 56px; text-align: left; }
+  #kinds .state { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink-muted); }
+  .template h2 { font-size: 17px; line-height: 22px; font-weight: 600; margin: 0 0 4px; }
+  .template p { margin: 0 0 12px; color: var(--ink-muted); }
+  .template button { width: 100%; }
+  #keep { width: 100%; margin-top: 12px; }
+  #unsaved { margin: 12px 0 0; color: var(--ink-muted); min-height: 22px; }
+  #pair { margin-top: 16px; }
+  #pair h1 { font-size: 22px; line-height: 28px; margin: 0 0 12px; }
+  #pair p { margin: 0 0 12px; }
+
+  /* ---- Keys ---- */
+  #keypad { padding-top: 16px; max-width: 880px; margin: 0 auto; }
+  #keys-status { margin: 0; min-height: 44px; color: var(--ink-muted); }
+  #keys-status.off { color: var(--fault); }
+  /* The bar that jumps to a page of keys, and under it what a press that failed says. Both stay at the top while the
+     keys scroll under them, so the words are seen from any page. */
+  #keys-top { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--ground); }
+  #jump { display: flex; gap: 8px; }
+  #jump button { flex: 1; padding: 0 4px; font-weight: 500; background: var(--ground); }
+  #keys-note { margin: 4px 0 0; }
+  #pages h2 { font: 500 13px/18px var(--sans); letter-spacing: 0.01em; color: var(--ink-muted); margin: 16px 0 8px; scroll-margin-top: 116px; }
+  #pages h2:first-child { margin-top: 4px; }
+  #pages h2:focus { outline: none; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .key { min-height: 84px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-width: 2px; font-weight: 700; line-height: 18px; text-align: center; white-space: pre-line; }
+  /* A title or an input's name with no space in it wraps inside its key. */
+  .key .label { max-width: 100%; margin: 0; font: inherit; letter-spacing: 0; color: inherit; overflow-wrap: anywhere; }
+  .key .tag { font-size: 13px; font-weight: 500; min-height: 18px; white-space: nowrap; }
+  /* The OBS input the mic key mutes, in full, so a wrong one is seen before the key is pressed. */
+  .key .name { font-size: 13px; font-weight: 500; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  /* The scene on air is filled with the live colour, which nothing else in the app uses. The Preview scene, an overlay
+     that is switched on and a muted input are outlined, as the keys on Service are. Take is the plain action fill. */
+  .key.live { background: var(--live); color: var(--on-live); border-color: var(--live); }
+  .key.preview { border-color: var(--ok); }
+  .key.preview .tag { color: var(--ok); }
+  .key.showing { border-color: var(--ink); }
+  .key.muted { border-color: var(--warn); }
+  .key.muted .tag { color: var(--warn); }
+  .key.take { background: var(--action-fill); color: var(--on-action-fill); border-color: var(--control-border); }
+  #deck { margin: 20px 0 0; }
+  @media (min-width: 700px) {
+    .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .key { min-height: 104px; font-size: 17px; line-height: 22px; }
+  }
+
+  /* On a desktop the part list sits beside the controls. */
+  @media (min-width: 900px) {
+    #service { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    #service .section:first-child { margin-top: 0; }
+  }
+</style>
+<body>
+<div class="app">
+  <header><b id="show">Stage</b><span class="clock" id="clock" aria-label="Time since the show started"></span></header>
+  <button type="button" id="health" aria-label="Status: open the Status tab" hidden></button>
+  <p id="todo" hidden><span id="todo-text"></span><button type="button" id="todo-go"></button></p>
+  <!-- One button for each tab in the script's TABS list. -->
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Stage"></nav>
+  <p id="status" role="status" hidden></p>
+
+  <section id="pair" class="panel" hidden>
+    <h1>Pair this device</h1>
+    <p>On the computer that runs OBS, start the kit's remote:</p>
+    <p><code>python3 tools/remote.py --lan</code></p>
+    <p>It prints the app's address. Open that whole address here, including the part after the #. This page keeps it, so you only do this once.</p>
+  </section>
+
+  <main id="checkup" data-tab="status" role="tabpanel" aria-labelledby="tab-status" hidden>
+    <h1>Status</h1>
+    <p class="label" id="checked">Not checked yet.</p>
+    <ul id="problems"></ul>
+    <ul id="checks"></ul>
+  </main>
+
+  <main id="worship" data-tab="worship" role="tabpanel" aria-labelledby="tab-worship" hidden>
+    <p class="note" id="worship-note" hidden></p>
+    <iframe class="frame" id="worship-frame" title="Worship cameras and mixer channels"></iframe>
+  </main>
+
+  <main id="slides" data-tab="presentations" role="tabpanel" aria-labelledby="tab-presentations" hidden>
+    <iframe class="frame" id="slides-frame" title="Presentations"></iframe>
+  </main>
+
+  <main id="presenter" data-tab="presenter" role="tabpanel" aria-labelledby="tab-presenter" hidden>
+    <p class="note" id="presenter-note" hidden></p>
+    <iframe class="frame" id="presenter-frame" title="Presenter: songs, slides and the screens"></iframe>
+  </main>
+
+  <main id="setup" data-tab="setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+    <p class="note" id="setup-note" hidden></p>
+    <iframe class="frame" id="setup-frame" title="Setup: cameras and the words on the kit's pages"></iframe>
+  </main>
+
+  <main id="plan" data-tab="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+    <ol class="steps" id="steps" aria-label="The four questions">
+      <li><button type="button" data-step="1">1 Host</button></li>
+      <li><button type="button" data-step="2">2 Show</button></li>
+      <li><button type="button" data-step="3">3 Template</button></li>
+      <li><button type="button" data-step="4">4 Parts</button></li>
+    </ol>
+    <p class="label" id="step-label"></p>
+    <h1 class="q" id="question"></h1>
+
+    <div id="step-1" hidden>
+      <label class="field"><span>Your name</span><input id="host" maxlength="120" autocomplete="name"></label>
+      <label class="field"><span>Your channel's handle</span><input id="handle" maxlength="64" autocapitalize="none" autocomplete="off"></label>
+      <p class="hint">These go on your name graphic and on the cards at the start and the end.</p>
+    </div>
+
+    <div id="step-2" hidden>
+      <label class="field"><span>The show's title</span><input id="title" maxlength="120" autocomplete="off"></label>
+      <label class="field"><span>Date</span><input id="date" type="date"></label>
+      <div class="pair">
+        <label class="field"><span>Starts at</span><input id="starts" type="time"></label>
+        <label class="field"><span>Must end by</span><input id="ends" type="time"></label>
+      </div>
+      <p class="hint" id="times-hint"></p>
+    </div>
+
+    <div id="step-3" hidden>
+      <div id="templates"></div>
+      <button type="button" id="keep" hidden>Keep the parts you have</button>
+    </div>
+
+    <div id="step-4" hidden>
+      <div id="parts"></div>
+      <p class="sum"><span id="sum-parts"></span><span id="sum-end"></span></p>
+      <div id="offer" hidden><p id="offer-text"></p><button type="button" id="offer-take"></button></div>
+      <ul id="problems"></ul>
+      <button type="button" id="add" aria-expanded="false" aria-controls="kinds">Add a part</button>
+      <div id="kinds" hidden></div>
+    </div>
+
+    <p class="note" id="plan-note" role="alert"></p>
+    <p id="unsaved"></p>
+    <div class="btns">
+      <button type="button" class="big" id="plan-previous">Previous</button>
+      <button type="button" class="big primary" id="plan-next">Continue</button>
+    </div>
+  </main>
+
+  <main id="service" data-tab="service" role="tabpanel" aria-labelledby="tab-service" hidden>
+    <div>
+      <section class="panel now" aria-live="off">
+        <p class="label" id="now-label"></p>
+        <h1 id="now-title"></h1>
+        <p class="time"><span id="time-used"></span><span id="time-left"></span></p>
+        <p class="say" id="say"></p>
+        <p class="aside" id="aside" hidden></p>
+        <button type="button" id="return" hidden></button>
+      </section>
+      <div class="next" id="next">
+        <div><p class="label">Next</p><b id="next-title"></b></div>
+        <span class="figure" id="next-time"></span>
+      </div>
+      <div class="btns" id="moves">
+        <button type="button" class="big" id="back">Back</button>
+        <button type="button" class="big primary" id="next-item">Next item</button>
+      </div>
+      <section class="panel" id="old" aria-labelledby="old-text" hidden>
+        <p id="old-text"></p>
+        <button type="button" class="big primary" id="carry-on"></button>
+        <button type="button" class="big" id="start-over">Start over</button>
+        <p id="old-hint">Carry on keeps the part and every time as they are. Start over clears the times and goes back to before the first part. Neither changes what is on screen.</p>
+      </section>
+      <p id="why" hidden></p>
+      <p class="note" id="service-note" role="alert"></p>
+      <p class="label section" id="keys-title"><span>On screen. Tap to show or hide.</span></p>
+      <div class="keys" id="keys" role="group" aria-labelledby="keys-title"></div>
+      <button type="button" id="safe">Safe scene</button>
+    </div>
+    <div>
+      <p class="label section" id="parts-title"><span id="parts-count"></span><span>Took / planned</span></p>
+      <div class="list" id="list" role="group" aria-labelledby="parts-title"></div>
+      <button type="button" id="goto" hidden></button>
+      <p class="foot"><span id="ends-at"></span><span id="finish"></span></p>
+      <button type="button" id="again">Start again</button>
+      <div class="panel" id="confirm" hidden>
+        <p>This clears the times and goes back to before the first part. Nothing on screen changes.</p>
+        <div class="btns"><button type="button" id="confirm-no">Keep the run</button><button type="button" id="confirm-yes">Clear the run</button></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- The kit's keys, as the phone remote had them. keys.js draws the pages of keys into #pages. -->
+  <main id="keypad" data-tab="keys" role="tabpanel" aria-labelledby="tab-keys" hidden>
+    <p id="keys-status" role="status">Looking for OBS.</p>
+    <div id="keys-top">
+      <nav id="jump" aria-label="Pages of keys" hidden></nav>
+      <p class="note" id="keys-note" role="alert"></p>
+    </div>
+    <div id="pages"></div>
+    <p class="hint" id="deck">A Stream Deck with the kit's profile has these keys too: the kit's scenes, overlays, Take and mic mute.</p>
+  </main>
+</div>
+
+<!-- Loaded as every kit page loads it. The Stage app has one look and takes nothing from it yet. -->
+<script src="../../kit.config.js"></script>
+<script src="keys.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function make(tag, name, text) {
+    var el = document.createElement(tag);
+    if (name) el.className = name;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  var copy = function (value) { return JSON.parse(JSON.stringify(value)); };
+
+  // ---- Pairing ----
+  // The token is kept under the name the phone remote kept it under, so a phone paired with that page is paired with this one.
+  // The address tools/remote.py prints ends in "#" and the token. Keep it on this device and take
+  // it out of the address bar, so a shared screenshot or bookmark does not carry it.
+  var store = {
+    get: function () { try { return localStorage.getItem('kit-remote:token'); } catch (e) { return null; } },
+    set: function (v) { try { v === null ? localStorage.removeItem('kit-remote:token') : localStorage.setItem('kit-remote:token', v); } catch (e) {} },
+  };
+  var token = location.hash.slice(1);
+  if (token) {
+    store.set(token);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  } else {
+    token = store.get();
+  }
+  // The pairing address opened in a tab that already has this page changes only the part after the #.
+  window.addEventListener('hashchange', function () {
+    var given = location.hash.slice(1);
+    if (!given) return;
+    store.set(given);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    if (given !== token) location.reload();
+  });
+
+  // Every call carries the token in a header. The answer is { status, data }. A call with no whole
+  // answer after `limit` milliseconds fails with { timedOut: true }; an answer that comes later is ignored.
+  function ask(method, path, body, limit) {
+    var stop = typeof AbortController === 'function' ? new AbortController() : null;
+    return new Promise(function (resolve, reject) {
+      var over = false;
+      function end(settle, value) {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        settle(value);
+      }
+      var timer = setTimeout(function () { end(reject, { timedOut: true }); if (stop) stop.abort(); }, limit || 8000);
+      fetch(path, {
+        method: method, cache: 'no-store', signal: stop ? stop.signal : undefined,
+        headers: body ? { 'X-Kit-Token': token, 'Content-Type': 'application/json' } : { 'X-Kit-Token': token },
+        body: body ? JSON.stringify(body) : undefined,
+      }).then(function (response) {
+        return response.text().then(function (text) {
+          var data = {};
+          try { data = JSON.parse(text); } catch (e) {}
+          end(resolve, { status: response.status, data: data && typeof data === 'object' ? data : {}, keys: response.headers.get('X-Kit-Keys') });
+        });
+      }).catch(function (error) { end(reject, error); });
+    });
+  }
+
+  // The Keys tab's grid (keys.js). It is drawn from what the run's answer says OBS is doing (poll), while that tab is showing.
+  var keys = KitKeys({
+    pages: $('pages'), jump: $('jump'), note: $('keys-note'),
+    token: function () { return token; },
+    showing: function () { return paired && tab === 'keys'; },
+    status: function (text, on) { $('keys-status').textContent = text; $('keys-status').className = on ? '' : 'off'; },
+    unpaired: function () { unpaired(); },
+  });
+
+  var paired = !!token;
+  function unpaired() {
+    paired = false;
+    token = null;
+    store.set(null);
+    keys.stop();
+    document.querySelectorAll('main[data-tab]').forEach(function (panel) { panel.hidden = true; });
+    $('status').hidden = $('todo').hidden = true;
+    $('pair').hidden = false;
+  }
+  // The line under the tabs that says OBS or the computer cannot be reached. It is Service's: Plan and Keys say it in their own places.
+  function status(text) {
+    $('status').textContent = text || '';
+    $('status').hidden = !text || tab !== 'service';
+  }
+  var UNREACHABLE = 'Cannot reach the computer. Check that the remote is still running there and that this device is on the same Wi-Fi.';
+
+  // ---- Writing out times. The numbers come from the server; these only format them. ----
+  function span(seconds) {   // 7:14, or 1:02:10 from an hour up
+    var s = Math.abs(Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function length(seconds) {   // 5 min, or 2 min 30 s
+    var m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+    return s ? (m ? m + ' min ' : '') + s + ' s' : m + ' min';
+  }
+  function clockTime(at) {   // 8:00 pm, on this device's clock
+    return new Date(at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s+/g, ' ').toLowerCase();
+  }
+  function dayAndTime(at) {   // Sunday, December 6 at 7:05 pm
+    return new Date(at * 1000).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + clockTime(at);
+  }
+
+  // ---- Tabs ----
+  // The app's tabs, in the order they are shown. This list is the one place a tab is named. To add
+  // a tab, add a line here and a panel to the page: <main data-tab="its id" role="tabpanel"
+  // aria-labelledby="tab-its id" hidden>. Its button is made from the line, and open is called each
+  // time the tab is shown. An address that ends ?tab=its id opens the app on it.
+  var TABS = [
+    { id: 'status', title: 'Status', open: function () { drawHealth(); } },
+    { id: 'worship', title: 'Worship', open: function () { frame('worship', 'mixer.html'); } },
+    { id: 'service', title: 'Service', open: function () {} },
+    { id: 'keys', title: 'Keys', open: function () { keys.open(); } },
+    { id: 'presentations', title: 'Presentations', open: function () { frame('slides', 'presentations.html'); } },
+    { id: 'presenter', title: 'Presenter', open: function () { frame('presenter', 'presenter.html'); } },
+    { id: 'plan', title: 'Plan', open: function () { openPlan(); } },
+    { id: 'setup', title: 'Setup', open: function () { frame('setup', 'controls.html?token=' + encodeURIComponent(token)); } },
+  ];
+  var tab = null;
+  var panel = function (id) { return document.querySelector('main[data-tab="' + id + '"]'); };
+  TABS.forEach(function (t) {
+    var button = make('button', '', t.title);
+    button.type = 'button';
+    button.id = 'tab-' + t.id;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', panel(t.id).id);
+    button.setAttribute('aria-selected', 'false');
+    button.onclick = function () { show(t.id); };
+    $('tabs').appendChild(button);
+  });
+  // fresh: the run was asked for a moment ago, so it is not asked for again.
+  function show(name, fresh) {
+    if (!paired) return;
+    tab = name;
+    TABS.forEach(function (t) {
+      $('tab-' + t.id).setAttribute('aria-selected', String(t.id === name));
+      panel(t.id).hidden = t.id !== name;
+      if (t.id === name) t.open();
+    });
+    status($('status').textContent);
+    drawTodo();
+    if (!fresh) poll();
+  }
+
+  // ---- The line at the top: what to do next ----
+  // It is written from the run the computer last sent: no show planned, a show planned and not
+  // started, a show that is running, or one that is over. Its button opens the tab where that is
+  // done; on that tab the line says what to press there instead. The app opens on the same tab.
+  // The run is asked for once a second on every tab (poll), so the line and the clock in the header
+  // follow a show that another device plans, starts or ends.
+  function drawTodo() {
+    var v = view, run = v && v.run, text = '', here = '', go = null, label = '';
+    if (!paired || lost || !v) return void ($('todo').hidden = true);
+    if (!v.show || !run.count) {
+      if (v.error) text = 'The show file on the computer is not valid, so no show is planned.';
+      else { text = 'No show is planned yet.'; go = 'plan'; label = 'Plan your show'; here = 'Plan your show: answer the four questions, then save.'; }
+    } else if (run.over) {
+      text = 'The show is over.'; go = 'plan'; label = 'Plan the next show'; here = 'Plan the next show: change the date, then save.';
+    } else if (run.started) {
+      text = 'The show is running.'; go = 'service'; label = 'Go to the show';
+      here = v.current ? 'It is on part ' + v.current.number + ' of ' + run.count + ', ' + v.current.title + '.' : 'It is between parts.';
+    } else {
+      // Next item is off until OBS is connected (drawService), so the line does not say to press it before then.
+      text = 'The show is planned.'; go = 'service'; label = 'Run the show';
+      here = v.obs.connected ? 'Run the show: press Next item to start.' : 'OBS is not connected, so the show cannot start yet. Open or reconnect OBS on the computer.';
+    }
+    $('todo').hidden = false;
+    $('todo-text').textContent = go === tab ? text + ' ' + here : text;
+    $('todo-go').hidden = !go || go === tab;
+    $('todo-go').textContent = label;
+    $('todo-go').onclick = function () { show(go); };
+  }
+
+  // ================= Service =================
+  var view = null;          // the last answer of GET /api/rundown
+  var busy = false;         // a command or a key press is waiting for its answer
+  var safing = false;       // a press of Safe scene is waiting for its answer. It never waits for busy.
+  var presses = 0;          // counts the commands, key presses, Safe scenes and saves that have been answered
+  var lost = null;          // set when the computer could not draw the run: { itemId } is the part it says the run is on
+  var WAIT = 'Still doing the last press. Press again when it is done.';
+  var polling = false;
+  var selected = null;      // the part tapped in the list, to go to
+  var built = { keys: '', list: '' };
+  var noteTimer = null;
+  function note(text) {
+    $('service-note').textContent = text || '';
+    clearTimeout(noteTimer);
+    if (text) noteTimer = setTimeout(function () { $('service-note').textContent = ''; }, 8000);
+  }
+
+  function drawKeys(v) {
+    var keys = v.keys;
+    var signature = JSON.stringify(keys);
+    if (signature !== built.keys) {
+      built.keys = signature;
+      $('keys').textContent = '';
+      keys.forEach(function (k) {
+        var button = make('button');
+        button.type = 'button';
+        button.dataset.key = k.key;
+        button.append(make('span', 'name', k.label), make('span', 'state'));
+        button.onclick = function () { press(k); };
+        $('keys').appendChild(button);
+      });
+    }
+    var on = v.obs.connected;
+    keys.forEach(function (k) {
+      var button = $('keys').querySelector('[data-key="' + k.key + '"]'), state = button.querySelector('.state');
+      var value = !on ? null : k.does === 'mic' ? v.obs.mic.muted : v.obs.overlays[k.target];
+      // A key the server marks off has nothing to show (a guest's name that was not planned). It can still hide what is showing.
+      var off = k.off && value === false;
+      button.disabled = off || (value !== true && value !== false);
+      if (off) {
+        button.className = '';
+        state.textContent = k.off;
+      } else if (k.does === 'mic') {
+        button.className = value === true ? 'muted' : '';
+        state.textContent = value === true ? 'Muted' : value === false ? 'On' : 'Not found';
+      } else {
+        button.className = value === true ? 'on' : '';
+        state.textContent = value === true ? 'Showing' : value === false ? 'Hidden' : 'Not found';
+      }
+      button.setAttribute('aria-pressed', String(value === true));
+    });
+  }
+
+  function drawList(v) {
+    var signature = JSON.stringify(v.parts.map(function (p) { return [p.itemId, p.title]; }));
+    if (signature !== built.list) {
+      built.list = signature;
+      $('list').textContent = '';
+      v.parts.forEach(function (p) {
+        var row = make('button');
+        row.type = 'button';
+        row.dataset.item = p.itemId;
+        row.append(make('span', 'name'), make('span', 'figure'));
+        row.onclick = function () { selected = selected === p.itemId ? null : p.itemId; drawList(view); };
+        $('list').appendChild(row);
+      });
+    }
+    if (selected && !v.parts.some(function (p) { return p.itemId === selected; })) selected = null;
+    v.parts.forEach(function (p) {
+      var row = $('list').querySelector('[data-item="' + p.itemId + '"]');
+      row.className = p.state === 'current' ? 'cur' : '';
+      row.setAttribute('aria-pressed', String(selected === p.itemId));
+      row.querySelector('.name').textContent = (p.state === 'current' ? 'Now: ' : '') + p.title;
+      row.querySelector('.figure').textContent =
+        p.state === 'current' ? (v.run.old ? span(p.plannedSeconds) : span(v.current.usedSeconds) + ' / ' + span(p.plannedSeconds))
+        : p.state === 'done' ? span(p.tookSeconds) + ' / ' + span(p.plannedSeconds)
+        : p.state === 'skipped' ? 'Skipped / ' + span(p.plannedSeconds)
+        : span(p.plannedSeconds);
+    });
+    var chosen = selected && v.parts.filter(function (p) { return p.itemId === selected; })[0];
+    var here = chosen && v.current && v.current.itemId === chosen.itemId;
+    $('goto').hidden = !chosen || here || !!v.run.old;
+    if (chosen && !here) $('goto').textContent = 'Go to ' + chosen.title;
+    $('goto').disabled = !v.obs.connected;
+  }
+
+  // The computer answered a look at the run with an error: it cannot work out where the run is.
+  // Next item and Back are off, since this page cannot tell what they would do. Start again is on,
+  // and sends the part the computer named, so the run can still be cleared.
+  function drawLost(data) {
+    lost = { itemId: typeof data.itemId === 'string' ? data.itemId : null };
+    drawTodo();
+    status(data.error || 'The computer could not work out where the run is. Press Start again to clear the run.');
+    $('next-item').disabled = $('back').disabled = true;
+    $('goto').hidden = $('return').hidden = $('old').hidden = true;
+    $('moves').hidden = false;
+    if ($('confirm').hidden) $('again').hidden = false;
+  }
+
+  function drawService(v) {
+    view = v;
+    lost = null;
+    var on = v.obs.connected, run = v.run, cur = v.current, time = v.time;
+    $('show').textContent = v.show ? v.show.title : 'Stage';
+    // A run left for hours: its running figures are a day old, so none of them is written out.
+    var old = v.current && run.old;
+    $('clock').textContent = time.elapsedSeconds === null || old ? '' : span(time.elapsedSeconds);
+    if (on) status('');
+    else if (v.obs.reason === 'failed') status('OBS is open but cannot say what it is showing yet. It may still be starting. The remote keeps asking.');
+    else if (v.obs.reason === 'password') status('Not connected to OBS. OBS refused the password. On the computer, close OBS, run Install Streamer Kit again, then restart the remote.');
+    else status('Not connected to OBS. Open OBS on the computer. The remote connects by itself.');
+
+    var planned = run.count + (run.count === 1 ? ' part' : ' parts') + ', ' + length(time.plannedSeconds);
+    $('aside').hidden = $('return').hidden = true;
+    $('time-left').className = '';
+    if (cur) {
+      $('now-label').textContent = 'Now, part ' + cur.number + ' of ' + run.count;
+      $('now-title').textContent = cur.title;
+      $('time-used').textContent = old ? span(cur.plannedSeconds) + ' planned' : span(cur.usedSeconds) + ' of ' + span(cur.plannedSeconds);
+      $('time-left').textContent = old ? '' : cur.leftSeconds < 0 ? span(cur.leftSeconds) + ' over' : span(cur.leftSeconds) + ' left';
+      if (cur.leftSeconds < 0 && !old) $('time-left').className = 'warn';
+      $('say').textContent = 'Viewers see: ' + cur.viewersSee + '.';
+      var away = v.screen.safe ? 'The holding card is on screen now.' : cur.onScreen === false ? 'Something else is on screen now.' : '';
+      $('aside').textContent = away;
+      $('aside').hidden = !away;
+      $('return').hidden = !away || !!run.old;
+      $('return').textContent = 'Put ' + cur.title + ' back on screen';
+      $('return').disabled = !on;
+    } else if (run.over) {
+      $('now-label').textContent = 'Finished';
+      $('now-title').textContent = 'The show is over';
+      $('time-used').textContent = 'Ran ' + span(time.elapsedSeconds || 0);
+      $('time-left').textContent = 'of ' + span(time.plannedSeconds) + ' planned';
+      $('say').textContent = 'What is on screen stays there until you change it.';
+    } else if (v.show && run.count) {
+      $('now-label').textContent = run.started ? 'Between parts' : 'Not started';
+      $('now-title').textContent = run.started ? 'Ready for the next part' : 'Ready to start';
+      $('time-used').textContent = planned;
+      $('time-left').textContent = '';
+      $('say').textContent = v.next ? 'Next item puts ' + v.next.title + ' on screen.' : '';
+    } else {
+      $('now-label').textContent = 'No plan yet';
+      $('now-title').textContent = 'Plan the show first';
+      $('time-used').textContent = $('time-left').textContent = '';
+      $('say').textContent = v.error ? 'The show file on the computer is not valid, so it is not used. ' + v.error
+        : 'Open Plan, answer the four questions and save. Then come back here to run it.';
+    }
+
+    // A run left for hours (the server says which) does not go on by itself. In place of Next item
+    // and Back the page says what part it is on and when that part started, and asks.
+    $('old').hidden = !old;
+    $('moves').hidden = !!old;
+    if (old) {
+      $('old-text').textContent = 'The run is still on ' + cur.title + '. That part started on ' + dayAndTime(old.startedAt)
+        + '. Next item and Back are off until you choose what to do with the run.';
+      $('carry-on').textContent = 'Carry on from ' + cur.title;
+    }
+
+    $('next').hidden = !v.show || !run.count || run.over || !!old;
+    $('next-title').textContent = v.next ? v.next.title : 'The end of the show';
+    $('next-time').textContent = v.next ? span(v.next.plannedSeconds) : '';
+
+    var why = !v.show || !run.count ? 'Next item works once a plan is saved.'
+      : run.over ? 'The show is over. Back returns to the part it ended on.'
+      : !on ? 'Next item works once OBS is connected.' : '';
+    $('next-item').disabled = !!why;
+    $('why').textContent = why;
+    $('why').hidden = !why || !!old;
+    $('back').disabled = !on || !(run.over || (cur && run.index > 0));
+
+    drawKeys(v);
+    $('parts-count').textContent = cur ? 'Parts, ' + cur.number + ' of ' + run.count : 'Parts, ' + run.count;
+    drawList(v);
+
+    $('ends-at').textContent = time.plannedEnd === null ? 'No end time set' : 'Ends ' + clockTime(time.plannedEnd);
+    var behind = time.behindSeconds, finish = $('finish');
+    finish.className = behind > 0 && !old ? 'warn' : '';
+    if (old) finish.textContent = '';
+    else if (behind === null) finish.textContent = time.projectedFinish === null ? '' : (run.over ? 'Finished ' : 'Finishing ') + clockTime(time.projectedFinish);
+    else finish.textContent = (run.over ? 'Finished ' : 'Finishing ') + clockTime(time.projectedFinish) + ', '
+      + (behind > 0 ? span(behind) + ' behind' : behind < 0 ? span(behind) + ' ahead' : 'on time');
+    // While the run is old the block's Start over is the one way to start over.
+    if (old) $('confirm').hidden = true;
+    $('again').hidden = !run.started || !$('confirm').hidden || !!old;
+    drawTodo();
+  }
+
+  function unreachable() { status(UNREACHABLE); }
+
+  // The run, once a second, one request at a time, whichever tab is showing: the line at the top
+  // and the clock in the header are on all of them. Its answer says what OBS is doing, and the Keys
+  // tab is drawn from that, so a device asks OBS one set of questions a second on any tab. The
+  // first look at the run when the app opens is asked for here too, before any tab is showing.
+  function poll() {
+    if (!paired || polling || busy || safing || (tab && document.hidden)) return;
+    var mark = keys.mark();
+    if (mark === null) return;
+    polling = true;
+    // An answer to a poll that was sent before the last press was answered may show the part
+    // before that press. It is dropped, and the next poll is asked for at once.
+    var sentAt = presses;
+    var current = function () { return !busy && !safing && sentAt === presses; };
+    ask('GET', '/api/rundown', null, 4000).then(function (r) {
+      if (r.status === 401) return unpaired();
+      if (r.status === 200 && current()) drawService(r.data);
+      else if (r.status === 500 && current()) drawLost(r.data);
+      // An address that names no tab opens where the line at the top points: on Plan with no plan
+      // saved, and on Service with one, whether the show has started or not.
+      if (!tab) show(r.status === 500 || (r.status === 200 && r.data.show && r.data.run.count) ? 'service' : 'plan', true);
+      if (r.data.obs && current()) keys.state(mark, r.data.obs, r.keys);
+    }).catch(function () {
+      // A token that cannot go in a header is not one the remote made.
+      if (/[^\x21-\x7e]/.test(token)) return unpaired();
+      if (!tab) show('service', true);
+      if (current()) { unreachable(); keys.state(mark, null); }
+    }).then(function () {
+      polling = false;
+      if (sentAt !== presses) poll();
+    });
+  }
+  setInterval(poll, 1000);
+  document.addEventListener('visibilitychange', poll);
+
+  // One rundown command. It says which part this page believes is current. If the show has already
+  // moved (a second tap, or another device), the server does nothing and says so.
+  function command(name, to) {
+    if (!view && !lost) return;
+    if (busy) return note(WAIT);
+    busy = true;
+    var body = { command: name, itemId: lost ? lost.itemId : view.current ? view.current.itemId : null };
+    if (to) body.to = to;
+    ask('POST', '/api/rundown', body, 8000).then(function (r) {
+      if (r.status === 401) return unpaired();
+      if (r.status === 200) {
+        selected = null;
+        note((r.data.notes || []).join(' '));
+        // An answer with no run in it: the command was done and the computer could not draw the run. The next poll says which.
+        if (r.data.rundown) drawService(r.data.rundown);
+      } else note(r.data.error || 'That did nothing.');
+    }).catch(function (error) {
+      if (error && error.timedOut) note('The computer did not answer. The show may or may not have moved. Look at the part it is on before you press again.');
+      else unreachable();
+    }).then(function () { busy = false; presses++; poll(); });
+  }
+  $('next-item').onclick = function () { command('rundown.next'); };
+  $('back').onclick = function () { command('rundown.back'); };
+  $('goto').onclick = function () { if (selected) command('rundown.jump', selected); };
+  $('return').onclick = function () { if (view && view.current) command('rundown.jump', view.current.itemId); };
+  $('again').onclick = function () { $('confirm').hidden = false; $('again').hidden = true; };
+  $('confirm-no').onclick = function () { $('confirm').hidden = true; $('again').hidden = !(lost || (view && view.run.started)); };
+  $('confirm-yes').onclick = function () { $('confirm').hidden = true; command('rundown.reset'); };
+  $('carry-on').onclick = function () { command('rundown.resume'); };
+  $('start-over').onclick = function () { $('confirm').hidden = true; command('rundown.reset'); };
+
+  // Safe scene is the panic key. It is never switched off, it does not wait for another press to be
+  // answered, and it says nothing about which part this page believes is current: the server puts
+  // the holding card on air whatever the run is doing.
+  $('safe').onclick = function () {
+    if (safing) return;
+    safing = true;
+    ask('POST', '/api/safe', {}, 8000).then(function (r) {
+      if (r.status === 401) return unpaired();
+      // The holding card is on screen. If the computer could not send the run with the answer, say so; the next poll draws it.
+      if (r.status === 200 && r.data.rundown) { note(''); drawService(r.data.rundown); }
+      else if (r.status === 200) note('The holding card is on screen.');
+      else note(r.data.error || 'That did nothing.');
+    }).catch(function (error) {
+      if (error && error.timedOut) note('The computer did not answer. The holding card may or may not be on screen.');
+      else unreachable();
+    }).then(function () { safing = false; presses++; poll(); });
+  };
+
+  // The six keys are the kit's own keys, pressed as the phone remote presses them. There is no Take:
+  // Next item, Back and Go to put a part on air at once, with Studio Mode on or off.
+  function press(k) {
+    if (busy) return note(WAIT);
+    busy = true;
+    var asked = { key: k.key, does: k.does };
+    if (k.target) asked.target = k.target;
+    ask('POST', '/api/press', asked, 6000).then(function (r) {
+      if (r.status === 401) return unpaired();
+      if (r.status === 200) note('');
+      else note(r.data.error || 'That key did nothing.');
+    }).catch(function (error) {
+      if (error && error.timedOut) note('The computer did not answer. That key may or may not have been applied.');
+      else unreachable();
+    }).then(function () { busy = false; presses++; poll(); });
+  }
+
+  // ================= Plan =================
+  var QUESTIONS = ['Who is hosting?', 'What is the show, and when?', 'What kind of show is it?', 'What happens, in order?'];
+  var draft = null;        // the show being planned
+  var found = null;        // the server's check of the draft: the sum, the offer, each part's plain words
+  var lists = null;        // the templates and the kinds of part
+  var filledFrom = null;   // the profile the parts' words were last filled from
+  var step = 1, opened = null, dirty = false, planLoaded = false, checkNumber = 0, checkTimer = null, saving = false;
+  var callNumber = 0;      // counts planCall's requests: the answer to the last one is the one used
+  var edits = 0;           // counts the changes made to the draft's parts on this page
+  var foundAt = -1;        // the value of edits when the check (found) was made: its offer is for the draft as it was then
+  var unchecked = false;   // the server refused the last check or did not answer, so the sum is not for the parts shown
+  var moved = null;        // when and where on the page a part was last moved or removed
+
+  function planNote(text) { $('plan-note').textContent = text || ''; }
+  function unsaved() { $('unsaved').textContent = dirty ? 'Changes are not saved yet.' : ''; }
+  function plain(error) {
+    var part = /^plan\[(\d+)\]\.title/.exec(error || '');
+    if (part) return 'Part ' + (Number(part[1]) + 1) + ' needs a title.';
+    if (/^profile\.title/.test(error)) return 'Give the show a title.';
+    if (/^profile\.host/.test(error)) return 'Add your name.';
+    if (/^timing/.test(error)) return 'Check the date and the start and end times.';
+    return error || 'The plan could not be checked.';
+  }
+
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  // A date and a time on this device's clock, written with its distance from UTC: 2026-12-06T19:00:00-06:00.
+  function stamp(date) {
+    var offset = -date.getTimezoneOffset(), sign = offset < 0 ? '-' : '+';
+    offset = Math.abs(offset);
+    return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate()) + 'T' + two(date.getHours()) + ':' + two(date.getMinutes()) + ':00'
+      + sign + two(Math.floor(offset / 60)) + ':' + two(offset % 60);
+  }
+  function fillAnswers() {
+    $('host').value = draft.profile.host || '';
+    $('handle').value = draft.profile.handle || '';
+    $('title').value = draft.profile.title || '';
+    var starts = draft.timing ? new Date(draft.timing.startsAt) : null, ends = draft.timing ? new Date(draft.timing.endsAt) : null;
+    if (!starts || isNaN(starts)) {
+      starts = new Date();
+      starts.setHours(19, 0, 0, 0);
+      ends = new Date(starts.getTime() + 3600000);
+    }
+    $('date').value = starts.getFullYear() + '-' + two(starts.getMonth() + 1) + '-' + two(starts.getDate());
+    $('starts').value = two(starts.getHours()) + ':' + two(starts.getMinutes());
+    $('ends').value = two(ends.getHours()) + ':' + two(ends.getMinutes());
+    timesHint();
+  }
+  function times() {
+    var day = /^(\d{4})-(\d\d)-(\d\d)$/.exec($('date').value), from = /^(\d\d):(\d\d)/.exec($('starts').value), to = /^(\d\d):(\d\d)/.exec($('ends').value);
+    if (!day || !from || !to) return null;
+    var starts = new Date(+day[1], +day[2] - 1, +day[3], +from[1], +from[2]), ends = new Date(+day[1], +day[2] - 1, +day[3], +to[1], +to[2]);
+    var nextDay = ends <= starts;
+    if (nextDay) ends.setDate(ends.getDate() + 1);   // a show that runs past midnight ends the next day
+    return { startsAt: stamp(starts), endsAt: stamp(ends), nextDay: nextDay };
+  }
+  function timesHint() {
+    var t = times();
+    $('times-hint').textContent = !t ? 'Set the date and both times.' : t.nextDay ? 'The end time is before the start, so the show ends the next day.' : 'The parts are added up against the end time.';
+  }
+  function readAnswers() {
+    draft.profile.host = $('host').value.trim();
+    draft.profile.title = $('title').value.trim();
+    draft.profile.handle = $('handle').value.trim();
+    var t = times();
+    if (t) draft.timing = { startsAt: t.startsAt, endsAt: t.endsAt };
+    else delete draft.timing;
+  }
+  ['host', 'handle', 'title', 'date', 'starts', 'ends'].forEach(function (id) {
+    $(id).addEventListener('input', function () { dirty = true; unsaved(); planNote(''); timesHint(); });
+  });
+
+  function drawStep() {
+    for (var n = 1; n <= 4; n++) $('step-' + n).hidden = n !== step;
+    $('steps').querySelectorAll('button').forEach(function (button) {
+      if (Number(button.dataset.step) === step) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+    });
+    $('step-label').textContent = 'Question ' + step + ' of 4';
+    $('question').textContent = QUESTIONS[step - 1];
+    $('plan-previous').disabled = step === 1;
+    $('plan-next').textContent = step === 4 ? 'Save the plan' : 'Continue';
+    $('plan-next').hidden = step === 3;
+    $('plan-previous').parentNode.style.gridTemplateColumns = step === 3 ? '1fr' : '';
+    if (draft.profile.title) $('show').textContent = draft.profile.title;
+    if (step === 3) drawTemplates();
+    if (step === 4) drawParts();
+    unsaved();
+  }
+
+  // Leaving the first two questions: the answers must be there, and parts made from earlier answers take the new ones.
+  function answered(upTo) {
+    readAnswers();
+    if (upTo >= 1 && !draft.profile.host) { planNote('Add your name.'); return 1; }
+    if (upTo >= 2 && !draft.profile.title) { planNote('Give the show a title.'); return 2; }
+    if (upTo >= 2 && !draft.timing) { planNote('Set the date and the start and end times.'); return 2; }
+    return 0;
+  }
+  function go(wanted) {
+    planNote('');
+    var missing = answered(wanted - 1);
+    if (missing) { step = missing; return drawStep(); }
+    var changed = (draft.plan || []).length && filledFrom && JSON.stringify(filledFrom) !== JSON.stringify(draft.profile);
+    if (wanted >= 3 && !(draft.plan || []).length) wanted = 3;
+    var arrive = function () { step = wanted; drawStep(); };
+    if (wanted < 3) return arrive();
+    // The server looks at the draft: it gives the sum against the end time and each part's plain words.
+    planCall({ show: draft, was: changed ? filledFrom : undefined }).then(function (ok) { if (ok) arrive(); });
+  }
+  $('steps').querySelectorAll('button').forEach(function (button) {
+    button.onclick = function () { go(Number(button.dataset.step)); };
+  });
+  $('plan-previous').onclick = function () { go(step - 1); };
+  $('plan-next').onclick = function () { if (step === 4) save(); else go(step + 1); };
+
+  // POST /api/plan. The answer replaces the draft and the check. Resolves true when the server took it.
+  // It sends the draft as it is now, so a check that was waiting to be asked for is not needed, and
+  // the answer to one already asked for is not used. If a part is changed while the computer
+  // answers, the answer is for a draft that has moved on: the call is made again with the draft as
+  // it then is, so what was asked for (a part added, a template used) is done and the change is kept.
+  function planCall(body) {
+    clearTimeout(checkTimer);
+    ++checkNumber;
+    var mine = ++callNumber, sentAt = edits;
+    return ask('POST', '/api/plan', JSON.parse(JSON.stringify(body)), 8000).then(function (r) {
+      if (r.status === 401) { unpaired(); return false; }
+      if (mine !== callNumber) return false;
+      if (sentAt !== edits) { body.show = draft; return planCall(body); }
+      if (r.status !== 200) { planNote(plain(r.data.error)); return false; }
+      draft = r.data.show;
+      found = r.data.check;
+      foundAt = edits;
+      unchecked = false;
+      if (!draft.profile.handle) draft.profile.handle = '';
+      filledFrom = copy(draft.profile);
+      return true;
+    }).catch(function () { planNote(UNREACHABLE); return false; });
+  }
+  // After a change to a part: ask the server for the sum again, and write it out without rebuilding
+  // the list, so a field being typed in keeps its place. now: ask at once. When the server refuses
+  // the draft or does not answer, the line under the parts counts the parts shown and says so.
+  function recheck(rebuild, now) {
+    edits++;
+    $('offer').hidden = true;   // the offer was worked out for the draft before this change
+    dirty = true;
+    unsaved();
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(function () {
+      var mine = ++checkNumber, askedAt = edits;
+      ask('POST', '/api/plan', { show: draft }, 8000).then(function (r) {
+        if (r.status === 401) return unpaired();
+        if (mine !== checkNumber) return;
+        if (r.status !== 200) {
+          unchecked = true;
+          drawSum();
+          return planNote(plain(r.data.error));
+        }
+        planNote('');
+        found = r.data.check;
+        foundAt = askedAt;   // the draft this check was asked for; a change made since leaves its offer hidden
+        unchecked = false;
+        if (rebuild) drawParts(); else drawSum();
+      }).catch(function () {
+        if (mine !== checkNumber) return;
+        unchecked = true;
+        drawSum();
+        planNote(UNREACHABLE);
+      });
+    }, rebuild || now ? 0 : 300);
+  }
+
+  function drawTemplates() {
+    var have = (draft.plan || []).length;
+    $('templates').textContent = '';
+    lists.templates.forEach(function (t) {
+      var card = make('div', 'panel template');
+      card.append(make('h2', '', t.title), make('p', '', t.about + ' ' + t.parts + ' parts, ' + length(t.seconds) + '. Its words are filled in from your answers, and you can change every part.'));
+      if (have) card.append(make('p', 'warn', 'You have ' + have + (have === 1 ? ' part' : ' parts') + ' now. Using this template replaces them.'));
+      var use = make('button', 'big primary', have ? 'Replace your parts with ' + t.title : 'Use ' + t.title);
+      use.type = 'button';
+      use.dataset.template = t.id;
+      use.onclick = function () {
+        planNote('');
+        planCall({ show: draft, template: t.id }).then(function (ok) {
+          if (!ok) return;
+          dirty = true;
+          opened = null;
+          step = 4;
+          drawStep();
+        });
+      };
+      card.append(use);
+      $('templates').appendChild(card);
+    });
+    $('keep').hidden = !have;
+  }
+  $('keep').onclick = function () { go(4); };
+
+  function infoFor(itemId) {
+    return ((found && found.parts) || []).filter(function (p) { return p.itemId === itemId; })[0] || { viewersSee: '', fields: [] };
+  }
+  function field(labelText, input, counter) {
+    var label = make('label', 'field'), head = make('span');
+    head.append(make('span', '', labelText));
+    if (counter) head.append(counter);
+    label.append(head, input);
+    return label;
+  }
+  function editor(part, n) {
+    var box = make('div', 'edit'), plan = draft.plan, info = infoFor(part.itemId);
+    var title = make('input');
+    title.maxLength = 240;
+    title.value = part.title;
+    title.dataset.edit = 'title';
+    title.oninput = function () { part.title = title.value; boardHint(); recheck(false); };
+    box.append(field('Title', title));
+
+    var minutes = make('input');
+    minutes.type = 'number';
+    minutes.min = '0';
+    minutes.max = '1440';
+    minutes.step = '1';
+    minutes.inputMode = 'numeric';
+    minutes.value = String(Math.round(part.durationSeconds / 6) / 10);
+    minutes.dataset.edit = 'minutes';
+    minutes.oninput = function () {
+      var value = Number(minutes.value);
+      if (minutes.value === '' || !isFinite(value) || value < 0 || value > 1440) return;
+      part.durationSeconds = Math.round(value * 60);
+      recheck(false);
+    };
+    box.append(field('Length in minutes', minutes));
+
+    info.fields.forEach(function (f, i) {
+      var input = make('input');
+      input.maxLength = f.most;
+      input.value = f.value;
+      input.dataset.field = String(i);
+      input.oninput = function () {
+        f.value = input.value;
+        part.words = part.words || {};
+        f.words.forEach(function (pair) {
+          part.words[pair[0]] = part.words[pair[0]] || {};
+          part.words[pair[0]][pair[1]] = input.value;
+          // A word that may be left out is taken out when its field is emptied, so another part's can be used.
+          if (f.optional && !input.value) {
+            delete part.words[pair[0]][pair[1]];
+            if (!Object.keys(part.words[pair[0]]).length) delete part.words[pair[0]];
+          }
+        });
+        if (!Object.keys(part.words).length) delete part.words;
+        recheck(false);
+      };
+      box.append(field(f.label, input));
+    });
+
+    // The name the board shows: 16 letters at most, counted as you type.
+    // Left empty, the board shows the start of the title, and the empty field shows which letters.
+    var most = lists.boardMost, short = make('input'), counter = make('span', 'count');
+    var count = function () { counter.textContent = Array.from(short.value).length + ' of ' + most; };
+    var boardHint = function () { short.placeholder = Array.from(part.title).slice(0, most).join('').trim(); };
+    short.maxLength = most;
+    short.value = (part.short || '').slice(0, most);
+    short.dataset.edit = 'short';
+    short.oninput = function () {
+      if (short.value) part.short = short.value; else delete part.short;
+      count();
+      recheck(false);
+    };
+    count();
+    boardHint();
+    box.append(field('Name on the board', short, counter));
+
+    var row = make('div', 'row');
+    var act = function (text, off, what) {
+      var button = make('button', '', text);
+      button.type = 'button';
+      button.disabled = off;
+      // The list is drawn again at once, before the server answers and whatever it answers, so
+      // the buttons on screen always belong to the part at that place.
+      button.onclick = function (event) {
+        what();
+        moved = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+        drawParts();
+        recheck(false, true);
+      };
+      row.append(button);
+    };
+    act('Move up', n === 0, function () { plan.splice(n - 1, 0, plan.splice(n, 1)[0]); });
+    act('Move down', n === plan.length - 1, function () { plan.splice(n + 1, 0, plan.splice(n, 1)[0]); });
+    act('Remove', false, function () { plan.splice(n, 1); opened = null; });
+    box.append(row);
+    return box;
+  }
+  // The second tap of a double tap on Move up, Move down or Remove lands on whatever the list put
+  // under the finger. A tap in the same place within 400 ms is not passed on.
+  document.addEventListener('click', function (event) {
+    if (moved && event.timeStamp - moved.at < 400 && Math.abs(event.clientX - moved.x) < 30 && Math.abs(event.clientY - moved.y) < 30) {
+      event.stopPropagation();
+      event.preventDefault();
+    }
+  }, true);
+  function drawParts() {
+    $('parts').textContent = '';
+    (draft.plan || []).forEach(function (part, n) {
+      var card = make('div', 'part'), head = make('button', 'part-head');
+      card.dataset.item = part.itemId;
+      head.type = 'button';
+      head.setAttribute('aria-expanded', String(opened === part.itemId));
+      head.append(make('span', 'part-title', part.title), make('span', 'pill', length(part.durationSeconds)));
+      head.onclick = function () { opened = opened === part.itemId ? null : part.itemId; drawParts(); };
+      card.append(head, make('p', 'meta', 'Viewers see: ' + infoFor(part.itemId).viewersSee + '.'));
+      if (opened === part.itemId) card.append(editor(part, n));
+      $('parts').appendChild(card);
+    });
+    drawSum();
+  }
+  // The line under the parts, the offer and the problems: all from the server's check.
+  function drawSum() {
+    (draft.plan || []).forEach(function (part) {
+      var card = $('parts').querySelector('[data-item="' + part.itemId + '"]');
+      if (!card) return;
+      card.querySelector('.part-title').textContent = part.title;
+      card.querySelector('.pill').textContent = length(part.durationSeconds);
+      card.querySelector('.meta').textContent = 'Viewers see: ' + infoFor(part.itemId).viewersSee + '.';
+    });
+    if (unchecked) {
+      var parts = draft.plan || [], total = parts.reduce(function (sum, part) { return sum + part.durationSeconds; }, 0);
+      $('sum-parts').textContent = parts.length + (parts.length === 1 ? ' part, ' : ' parts, ') + length(total);
+      $('sum-end').className = '';
+      $('sum-end').textContent = 'Not checked against the end time yet';
+      $('offer').hidden = true;
+      return;
+    }
+    if (!found) return;
+    var over = found.overSeconds, end = $('sum-end');
+    $('sum-parts').textContent = found.count + (found.count === 1 ? ' part, ' : ' parts, ') + length(found.totalSeconds);
+    end.className = over > 0 ? 'warn' : '';
+    end.textContent = over === null ? 'No end time set'
+      : over > 0 ? length(over) + ' past ' + clockTime(found.endsAt)
+      : over < 0 ? 'Ends ' + clockTime(found.plannedFinish) + ', ' + length(-over) + ' to spare'
+      : 'Ends at ' + clockTime(found.endsAt);
+    // The offer is shown only while the check is for the draft as it is now.
+    $('offer').hidden = !(over > 0) || foundAt !== edits;
+    if (over > 0) {
+      $('offer-take').hidden = !found.offer;
+      $('offer-text').textContent = found.offer ? 'The parts run ' + length(over) + ' past your end time.'
+        : 'The parts run ' + length(over) + ' past your end time. Shorten some parts or move the end time.';
+      if (found.offer) $('offer-take').textContent = 'Shorten ' + found.offer.title + ' to ' + length(found.offer.toSeconds);
+    }
+    $('problems').textContent = '';
+    found.problems.forEach(function (p) { $('problems').append(make('li', '', p.text)); });
+  }
+  $('offer-take').onclick = function () {
+    var offer = found && foundAt === edits && found.offer, part = offer && (draft.plan || []).filter(function (p) { return p.itemId === offer.itemId; })[0];
+    if (!part) return;
+    part.durationSeconds = offer.toSeconds;
+    recheck(true);
+  };
+
+  $('add').onclick = function () {
+    var open = $('kinds').hidden;
+    $('kinds').hidden = !open;
+    $('add').setAttribute('aria-expanded', String(open));
+    if (!open || $('kinds').children.length) return;
+    lists.kinds.forEach(function (k) {
+      var button = make('button');
+      button.type = 'button';
+      button.dataset.kind = k.kind;
+      button.append(make('span', '', k.label), make('span', 'state', length(k.seconds)));
+      button.onclick = function () {
+        planNote('');
+        planCall({ show: draft, add: k.kind }).then(function (ok) {
+          if (!ok) return;
+          dirty = true;
+          opened = draft.plan[draft.plan.length - 1].itemId;
+          $('kinds').hidden = true;
+          $('add').setAttribute('aria-expanded', 'false');
+          drawStep();
+        });
+      };
+      $('kinds').appendChild(button);
+    });
+  };
+
+  // Saving writes the show file on the computer. Nothing else does.
+  function save() {
+    planNote('');
+    if (saving || answered(2)) return;
+    if (found && found.problems.length) return planNote(found.problems[0].text);
+    saving = true;
+    $('plan-next').disabled = true;
+    // The draft as it is sent. A change made while the computer answers is kept, and is still to be saved.
+    var sent = JSON.stringify(draft);
+    ask('PUT', '/api/show', JSON.parse(sent), 8000).then(function (r) {
+      if (r.status === 401) return unpaired();
+      if (r.status !== 200) return planNote(plain(r.data.error));
+      $('show').textContent = r.data.show.profile.title;
+      if (JSON.stringify(draft) !== sent) return planNote('Saved, except what you changed while it was saving. Save again.');
+      // The saved show replaces the draft, so the list is built again from it: an open part's
+      // fields and buttons then change the new draft, never the one that was replaced.
+      draft = r.data.show;
+      if (!draft.profile.handle) draft.profile.handle = '';
+      filledFrom = copy(draft.profile);
+      dirty = false;
+      if (step === 4) drawParts();
+      unsaved();
+      planNote(r.data.runDropped ? 'Saved. The show is now on another day, so the run you were in the middle of is not used for it. Service starts from the first part.'
+        : 'Saved. Open Service to run it.');
+      // An answer to a poll sent before the save may show the run as it was. It is dropped, and the run is asked for again.
+      presses++;
+      poll();
+    }).catch(function () { planNote(UNREACHABLE); }).then(function () { saving = false; $('plan-next').disabled = false; });
+  }
+
+  function openPlan() {
+    if (planLoaded) return;
+    planLoaded = true;
+    Promise.all([ask('GET', '/api/plan'), ask('GET', '/api/show')]).then(function (answers) {
+      if (answers[0].status === 401 || answers[1].status === 401) return unpaired();
+      if (answers[0].status !== 200) throw new Error('no templates');
+      lists = answers[0].data;
+      if (answers[1].status === 409) {
+        // A show file that is not valid is never overwritten, so there is nothing to plan over.
+        $('steps').hidden = $('plan-next').hidden = $('plan-previous').hidden = true;
+        $('question').textContent = 'The show file on the computer is not valid';
+        return planNote(answers[1].data.error + ' Mend the file or move it away, then open this page again.');
+      }
+      var saved = answers[1].data.show;
+      draft = saved ? copy(saved) : { schemaVersion: 1, profile: { title: '', host: '', handle: '' } };
+      if (!draft.profile.handle) draft.profile.handle = '';
+      filledFrom = saved ? copy(draft.profile) : null;
+      fillAnswers();
+      if (saved && (saved.plan || []).length) return planCall({ show: draft }).then(function (ok) { step = ok ? 4 : 1; drawStep(); });
+      step = 1;
+      drawStep();
+    }).catch(function () {
+      planLoaded = false;
+      planNote(UNREACHABLE);
+    });
+  }
+
+  // ---- Health: tools/spine.py's one answer about everything the show needs ----
+  // Asked every few seconds on every tab. Served by tools/remote.py alone there is no health, and
+  // the strip and the Worship, Presentations and Setup tabs say to start the kit as one program.
+  var health = null, spine = null;   // spine: true when tools/spine.py answers, false when this is remote.py alone
+  function lampFor(ok, warn) { return ok ? 'ok' : warn ? 'warn' : 'fault'; }
+  function pill(state, text) {
+    var p = make('span', 'check'), l = make('span', 'lamp ' + state);
+    p.appendChild(l);
+    p.appendChild(document.createTextNode(text));
+    return p;
+  }
+  function rows(h) {
+    var f = h.follow, out = [];
+    out.push([lampFor(h.obs.connected), h.obs.connected ? 'OBS: ' + (h.obs.live || 'no scene') + ' on air' : 'OBS: not answering', h.obs.connected ? 'Connected.' : 'Open OBS. The kit connects by itself.']);
+    if (f) {
+      var heard = f.mixer.state === 'listening', pics = f.cameras.filter(function (c) { return c.picture === 'picture'; }).length;
+      out.push([lampFor(heard, f.mixer.state === 'starting'), heard ? 'Mixer heard' : 'Mixer not heard', (f.mixer.device || 'No mixer named') + (heard ? ', ' + f.mixer.count + ' channels.' : '.')]);
+      out.push([f.on ? 'ok' : f.worshipOnAir ? 'fault' : 'idle', f.on ? 'Following: ' + (f.showing || 'no camera') : 'Following off',
+        (f.auto ? 'Goes on by itself while Worship is on Program. ' : 'Following by scene is off. ') + (f.why || '')]);
+      out.push([lampFor(f.cameras.length && pics === f.cameras.length, pics > 0), 'Cameras ' + pics + '/' + f.cameras.length,
+        f.cameras.map(function (c) { return c.name + (c.on ? ' (on screen)' : '') + ': ' + (c.picture === 'picture' ? 'picture' : c.picture === 'black' ? 'black, no picture' : 'not checked'); }).join('. ') || 'No cameras in the ' + f.scene + ' scene.']);
+    } else {
+      out.push(['fault', 'Mixer not running', 'See the problems above.']);
+    }
+    out.push([lampFor(!h.show.error, !h.show.title), h.show.title ? 'Show: ' + h.show.title : h.show.error ? 'Show file not valid' : 'No show planned', h.show.error || '']);
+    return out;
+  }
+  function drawHealth() {
+    var strip = $('health');
+    // With tools/remote.py alone there is no health to show: the strip stays away, and the Status,
+    // Worship and Setup tabs say how to start the kit as one program.
+    strip.hidden = !paired || !spine;
+    if (!strip.hidden) strip.textContent = '';
+    if (strip.hidden) {
+      // nothing on the strip
+    } else if (!health) {
+      strip.appendChild(pill('fault', 'Cannot reach the kit on the computer.'));
+    } else {
+      rows(health).slice(0, 4).forEach(function (r) { strip.appendChild(pill(r[0], r[1])); });
+      if (health.problems.length) strip.appendChild(make('span', 'check problem', health.problems[0] + (health.problems.length > 1 ? ' (+' + (health.problems.length - 1) + ' more)' : '')));
+    }
+    if (tab !== 'status') return;
+    if (spine === false) {
+      $('problems').textContent = $('checks').textContent = '';
+      return void ($('checked').textContent = 'Status needs the kit running as one program: Open Streamer Kit on the Desktop, or python3 tools/spine.py --lan.');
+    }
+    $('problems').textContent = '';
+    $('checks').textContent = '';
+    if (!health) return void ($('checked').textContent = spine === false ? 'Status needs the kit running as one program.' : 'Cannot reach the kit on the computer.');
+    $('checked').textContent = 'Checked ' + new Date(health.checkedAt.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toLocaleTimeString() + (health.app.version ? '. Kit ' + health.app.version : '') + ', running ' + span(health.app.upSeconds) + '.';
+    health.problems.forEach(function (p) { $('problems').appendChild(make('li', '', p)); });
+    rows(health).forEach(function (r) {
+      var li = make('li'), text = make('div');
+      li.appendChild(make('span', 'lamp ' + r[0]));
+      text.appendChild(make('b', '', r[1]));
+      if (r[2]) text.appendChild(make('div', 'label', r[2]));
+      li.appendChild(text);
+      $('checks').appendChild(li);
+    });
+    var tools = health.tools, missing = Object.keys(tools).filter(function (k) { return !tools[k]; });
+    var li = make('li'), text = make('div');
+    li.appendChild(make('span', 'lamp ' + (missing.length ? 'warn' : 'ok')));
+    text.appendChild(make('b', '', missing.length ? 'Missing: ' + missing.join(', ') : 'ffmpeg, LibreOffice and Swift are installed'));
+    li.appendChild(text);
+    $('checks').appendChild(li);
+  }
+  // Asked every three seconds while tools/spine.py answers. Asked once with remote.py alone, which
+  // has no health call: after that 404 it is not asked again, so the page asks for nothing else.
+  var healthTimer = null;
+  function checkHealth() {
+    if (!paired || spine === false) return;
+    ask('GET', '/api/health', null, 4000).then(function (r) {
+      if (r.status === 404 || (r.status === 200 && r.data.spine === false)) { spine = false; health = null; }
+      else if (r.status === 200) { spine = true; health = r.data && r.data.obs ? r.data : null; }
+      drawHealth();
+    }).catch(function () { if (spine) health = null; drawHealth(); })
+      .then(function () { if (spine !== false) healthTimer = setTimeout(checkHealth, 3000); });
+  }
+  $('health').onclick = function () { show('status'); };
+  // A tab that shows another of the kit's pages. It is loaded once, with the token after the #,
+  // which that page keeps and takes out of its own address.
+  function frame(name, page) {
+    var f = $(name + '-frame'), note = $(name + '-note');
+    if (spine === false) {
+      f.hidden = true;
+      if (note) { note.hidden = false; note.textContent = 'This needs the kit running as one program: python3 tools/spine.py --lan, or Open Streamer Kit on the Desktop.'; }
+      return;
+    }
+    f.hidden = false;
+    if (note) note.hidden = true;
+    if (!f.getAttribute('src')) f.setAttribute('src', page.indexOf('?') < 0 ? page + '#' + encodeURIComponent(token) : page);
+  }
+  // Setup talks to OBS itself, so it is served to this computer only; anywhere else it says so.
+  $('setup-frame').addEventListener('load', function () {
+    var refused = false;
+    try { refused = !$('setup-frame').contentDocument.querySelector('details'); } catch (e) {}
+    if (refused) {
+      $('setup-frame').hidden = true;
+      $('setup-note').hidden = false;
+      $('setup-note').textContent = 'Setup works on the computer that runs OBS: open it in the OBS dock there.';
+    }
+  });
+  checkHealth();
+
+  // ---- Start ----
+  if (!paired) return unpaired();
+  // An address that names a tab (?tab=keys, as the phone remote's old address is sent on) opens on
+  // it at once. Any other opens on the tab the first answer about the run points to. Either way the
+  // first look at the run is a poll like every later one: one request at a time, and an answer from
+  // before a press is dropped.
+  var named = (/[?&]tab=([a-z0-9-]+)/.exec(location.search) || [])[1];
+  if (TABS.some(function (t) { return t.id === named; })) show(named);
+  else poll();
+})();
+</script>
+</body>
+</html>

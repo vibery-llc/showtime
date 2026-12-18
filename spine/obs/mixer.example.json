@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "mixer": {
+    "device": "Your mixer's name"
+  },
+  "cameraScene": "Worship cams",
+  "follow": {
+    "thresholdDb": -45,
+    "settleSeconds": 0.4,
+    "recentSeconds": 8,
+    "holdSeconds": 4,
+    "rest": "Wide",
+    "auto": true
+  },
+  "cameras": {
+    "Wide": "the whole room, everyone in frame",
+    "Keys": "close on the keys, from the left",
+    "Desk": "looking down at the desk and the guitar"
+  },
+  "standIns": {
+    "Desk": "Keys"
+  },
+  "channels": [
+    {
+      "usb": 1,
+      "name": "Vocal",
+      "where": "centre, standing",
+      "camera": "Wide"
+    },
+    {
+      "usb": 2,
+      "name": "Keys L",
+      "where": "left, at the keys",
+      "camera": "Keys"
+    },
+    {
+      "usb": 3,
+      "name": "Keys R",
+      "where": "left, at the keys",
+      "camera": "Keys"
+    },
+    {
+      "usb": 4,
+      "name": "Guitar",
+      "where": "right, seated at the desk",
+      "camera": "Desk"
+    }
+  ],
+  "model": {
+    "address": "",
+    "name": "",
+    "keyFile": "",
+    "keyField": "",
+    "extra": {},
+    "use": false,
+    "timeoutSeconds": 1.5,
+    "instruction": "Vary the shots, do not cut away from someone who has just started, and do not go back and forth between two cameras."
+  }
+}

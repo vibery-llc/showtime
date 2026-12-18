@@ -1,0 +1,8 @@
+# Your own media
+
+Files you add here stay on your machine; Git ignores everything in this folder except this note.
+
+- `soon.gif`: shown above "Soon" when a Starting Soon or Break countdown reaches zero. The kit does not ship one; use one you are allowed to show on your stream. Any GIF, PNG or WebP works if you name it `soon.gif`, or point the page at another file with `?soon_gif=`.
+- `connection.js` and `remote.json` are written by the kit's own tools, not by you. `connection.js` holds OBS's WebSocket password, for Kit controls and the phone remote. `remote.json` holds the phone remote's pairing token and, if you started it with `--mic`, the name of that input. Do not share either one. The phone remote never serves a file from this folder.
+- `show.json` is your show file: the plan, the words and your own keys. You write it, starting from a copy of `obs/show.example.json`; see "The show file" in `obs/README.md`. `server.js` is written by the phone remote each time it starts. It holds the port it listens on and a pass that lets the kit's own pages ask it for the show's words and keys; do not share it. `run.json` is written by the remote while the Stage app runs a show: the part it is on and when each part started and ended.
+- `mixer.json` is your mixer file: the mixer's name, your channel names, who or where each one is, the camera picks, what each camera shows, and the follow settings. Start it from a copy of `obs/mixer.example.json`; the mixer page (`tools/mixer.py`) saves into it as you type. See "Mixer channels" in `obs/README.md`. If you use a local model that needs a key, keep the key in a file of its own outside this folder and name that file in `mixer.json`.

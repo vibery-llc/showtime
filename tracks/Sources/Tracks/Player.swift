@@ -1,0 +1,447 @@
+import AVFoundation
+import Combine
+
+// An in-place DAW bounce must never change the audio behind an assigned role.
+// The render worker keeps its own strong reference for the duration of the job.
+final class ImportedFile: Equatable {
+    let url: URL
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    init(_ source: URL) throws {
+        let manager = FileManager.default
+        guard source.isFileURL, try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { throw RoutingError.changed }
+        url = folder.appendingPathComponent(source.lastPathComponent)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        do {
+            try manager.copyItem(at: source, to: url)
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            else { throw RoutingError.changed }
+        } catch {
+            try? manager.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    static func == (lhs: ImportedFile, rhs: ImportedFile) -> Bool { lhs === rhs }
+    deinit { try? FileManager.default.removeItem(at: folder) }
+}
+
+struct Stem: Equatable {
+    let source: ImportedFile
+    var url: URL { source.url }
+    var name: String { url.deletingPathExtension().lastPathComponent }
+    var role: Role
+    func gain(soloing: Bool) -> Float { muted || (soloing && !solo) ? 0 : volume }
+    var volume: Float = 1
+    var muted = false
+    var solo = false
+}
+
+@MainActor
+final class Player: ObservableObject {
+    @Published private(set) var playing = false
+    @Published private(set) var position: Double = 0
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var stems: [Stem] = []
+
+    @Published private(set) var mode: OutputMode = .stereo
+    let offlineOnly: Bool
+    let benchEnabled: Bool
+    private let inspectDevice: (UInt32) -> USBDevice?
+    @Published private(set) var device: USBDevice?
+    @Published private(set) var outputs: [Int] = []
+    @Published private(set) var armed = false
+    @Published private(set) var usbNotice: String?
+    private var usb: USBSession?
+    @Published private(set) var preparingUSB = false
+    private var preload: Task<USBSession, Error>?
+    private var requestID = UUID()
+
+    private func disarm() {
+        requestID = UUID()
+        preload?.cancel()
+        preload = nil
+        preparingUSB = false
+        armed = false
+        usb = nil
+    }
+
+    @Published private(set) var halReport: HALReport?
+    private var nextReading = 0.0
+    private var lastProgress = 0.0
+    private var drainUntil: Double?
+
+    var usbProblem: String? {
+        guard let device else { return "No USB device assigned." }
+        do { try USBRoute(device: device, outputs: outputs).validate(stems.map(\.role)) }
+        catch { return error.localizedDescription }
+        guard files.allSatisfy({ $0.processingFormat.sampleRate == device.rate })
+        else { return "All stems must be \(Int(device.rate)) Hz." }
+        return nil
+    }
+
+    func selectUSB(_ next: USBDevice?) {
+        guard mode == .usb else { return }
+        stop()
+        device = next
+        outputs = Array(repeating: 0, count: stems.count)
+        usbNotice = nil
+    }
+
+    func mapUSB(_ channel: Int, to i: Int) {
+        guard mode == .usb, outputs.indices.contains(i) else { return }
+        stop()
+        outputs[i] = channel
+        usbNotice = nil
+    }
+
+    func refreshUSB(_ devices: [USBDevice]) {
+        guard let device, !devices.contains(device) else { return }
+        failUSB("Selected USB device unavailable or changed. Reassign outputs.")
+    }
+
+    private func failUSB(_ message: String, stalled: Bool = false) {
+        let attempted = usb != nil && (playing || !armed)
+        if attempted && !playing { halReport = usb?.diagnostics(final: true) }
+        selectUSB(nil)
+        if attempted {
+            halReport?.failure = message
+            halReport?.watchdogStall = stalled && halReport?.data.stalls == 0
+        }
+        usbNotice = message
+    }
+
+    func armUSB() throws {
+        guard mode == .usb, !playing, benchEnabled, !offlineOnly else { throw RoutingError.offline }
+        disarm()
+        guard let device, usbProblem == nil, inspectDevice(device.id) == device else {
+            let message = "Route unavailable. Select and check all outputs again."
+            failUSB(message)
+            throw USBError(message)
+        }
+        halReport = nil
+        let id = requestID
+        let route = USBRoute(device: device, outputs: outputs)
+        let snapshot = stems
+        preparingUSB = true
+        let job = Task.detached { try USBSession(route: route, stems: snapshot) }
+        preload = job
+        Task { [weak self] in
+            let result = await job.result
+            guard let self, self.requestID == id else { return }
+            self.preload = nil
+            self.preparingUSB = false
+            guard self.mode == .usb, !self.playing, self.device == device,
+                  self.inspectDevice(device.id) == device, self.outputs == route.outputs else {
+                self.failUSB("USB configuration changed while preparing.")
+                return
+            }
+            switch result {
+            case .success(let session):
+                session.mix(self.stems)
+                self.usb = session
+                self.armed = true
+            case .failure(let error):
+                self.failUSB(error.localizedDescription)
+            }
+        }
+    }
+
+    func previewUSB() async throws -> [Float] {
+        guard mode == .usb, !playing, let device else { throw USBError("No stopped USB route.") }
+        disarm()
+        let route = USBRoute(device: device, outputs: outputs)
+        let snapshot = stems
+        let job = Task.detached {
+            try USBSession(route: route, stems: snapshot).preview()
+        }
+        let peaks = try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: { job.cancel() }
+        try Task.checkCancellation()
+        guard mode == .usb, device == self.device, outputs == route.outputs,
+              stems == snapshot, !playing else { throw CancellationError() }
+        return peaks
+    }
+
+    private func startUSB() throws {
+        guard benchEnabled, armed, let session = usb, session.device == device else { throw USBError("USB output is not armed.") }
+        armed = false
+        do {
+            if position >= duration { position = 0 }
+            try session.start(at: position)
+            halReport = session.diagnostics()
+            nextReading = 0
+            drainUntil = nil
+            lastProgress = ProcessInfo.processInfo.systemUptime
+            startClock()
+        } catch {
+            failUSB(error.localizedDescription)
+            throw error
+        }
+    }
+
+    private let engine: AVAudioEngine
+    private var configuration: AnyCancellable?
+    private var songMixer: AVAudioMixerNode?
+    private var files: [AVAudioFile] = []
+    private var nodes: [AVAudioPlayerNode] = []
+
+    init(engine: AVAudioEngine = AVAudioEngine(), offlineOnly: Bool = false, benchEnabled: Bool = false,
+         inspectDevice: @escaping (UInt32) -> USBDevice? = USBDevice.inspect) {
+        self.inspectDevice = inspectDevice
+        self.benchEnabled = benchEnabled && !offlineOnly
+        self.offlineOnly = offlineOnly
+        if self.benchEnabled { mode = .usb }
+        self.engine = engine
+        configuration = NotificationCenter.default.publisher(
+            for: .AVAudioEngineConfigurationChange, object: engine
+        ).receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, !self.nodes.isEmpty else { return }
+            self.stop()
+            self.discardGraph()
+            self.playbackError = "Audio configuration changed. Verify the device before restarting."
+        }
+    }
+
+    func load(_ urls: [URL]) throws {
+        if mode == .usb { selectUSB(nil) }
+        let imported = try urls.map(ImportedFile.init)
+        let tracks = try imported.map { try AVAudioFile(forReading: $0.url) }
+        guard !tracks.isEmpty, tracks.allSatisfy({
+            (1...2).contains($0.processingFormat.channelCount) && $0.length > 0 &&
+                $0.length <= Int64(UInt32.max) && $0.processingFormat.sampleRate > 0
+        }) else {
+            throw NSError(domain: "Tracks", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Choose nonempty mono or stereo stems under 4 billion frames."
+            ])
+        }
+        stop()
+        playbackError = nil
+        if mode != .usb { mode = .stereo }
+        outputs = Array(repeating: 0, count: tracks.count)
+        files = tracks
+        stems = imported.map { Stem(source: $0, role: Role.initial($0.url.deletingPathExtension().lastPathComponent)) }
+        duration = songEnd
+        discardGraph()
+    }
+
+    func unload() {
+        selectUSB(nil)
+        stop()
+        discardGraph()
+        files = []
+        stems = []
+        duration = 0
+    }
+
+    func setMode(_ next: OutputMode) {
+        guard next != mode else { return }
+        stop()
+        discardGraph()
+        mode = next
+        device = nil
+        usbNotice = nil
+        outputs = Array(repeating: 0, count: stems.count)
+        duration = songEnd
+    }
+
+    func assign(_ role: Role, to index: Int) {
+        guard stems.indices.contains(index), stems[index].role != role,
+              Role.initial(stems[index].name) != .cue else { return }
+        stop()
+        discardGraph()
+        outputs[index] = 0
+        stems[index].role = role
+        duration = songEnd
+    }
+
+    private func discardGraph() {
+        for node in nodes { engine.detach(node) }
+        nodes.removeAll()
+        if let songMixer { engine.detach(songMixer) }
+        songMixer = nil
+    }
+
+    private func prepareMusic() throws {
+        guard nodes.isEmpty else { return }
+        let output = engine.isInManualRenderingMode ? engine.manualRenderingFormat :
+            engine.outputNode.inputFormat(forBus: 0)
+        guard output.sampleRate > 0, output.channelCount > 0,
+              let stereo = AVAudioFormat(standardFormatWithSampleRate: output.sampleRate, channels: 2)
+        else {
+            throw NSError(domain: "Tracks", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Connect an audio output and try again."
+            ])
+        }
+        let mixer = AVAudioMixerNode()
+        engine.attach(mixer)
+        engine.connect(mixer, to: engine.mainMixerNode, format: stereo)
+        songMixer = mixer
+        nodes = files.map { file in
+            let node = AVAudioPlayerNode()
+            engine.attach(node)
+            engine.connect(node, to: mixer, format: file.processingFormat)
+            return node
+        }
+        updateMix()
+    }
+
+    @Published var playbackError: String?
+    private var clock: AnyCancellable?
+    private var anchor: Double = 0
+    private var reference: AVAudioPlayerNode?
+
+    func play() throws {
+        guard !playing, !files.isEmpty else { return }
+        if mode == .usb && !offlineOnly { try startUSB(); return }
+        guard mode == .stereo, !offlineOnly, !benchEnabled else { throw RoutingError.offline }
+        guard !stems.contains(where: { $0.role == .unassigned }) else { throw RoutingError.unassigned }
+        guard stems.contains(where: { $0.role == .music }) else { throw RoutingError.noMusic }
+        try prepareMusic()
+        playbackError = nil
+        if position >= duration { position = 0 }
+        anchor = position
+        var longest: Double = 0
+        var active: [AVAudioPlayerNode] = []
+        // No cue samples are ever scheduled, even on startup, solo or a device fallback.
+        for i in files.indices where stems[i].role == .music {
+            let (node, file) = (nodes[i], files[i])
+            let rate = file.processingFormat.sampleRate
+            let start = AVAudioFramePosition(anchor * rate)
+            guard start < file.length else { continue }
+            let count = AVAudioFrameCount(file.length - start)
+            node.scheduleSegment(file, startingFrame: start, frameCount: count, at: nil)
+            active.append(node)
+            let remaining = Double(count) / rate
+            if remaining > longest {
+                reference = node
+                longest = remaining
+            }
+        }
+        guard !active.isEmpty else { stop(); return }
+        do { try engine.start() }
+        catch {
+            pause()
+            throw error
+        }
+        // Share a hardware deadline across sample rates. Offline rendering waits
+        // for renderOffline, so all nodes start on its first frame.
+        let deadline = engine.isInManualRenderingMode ? nil :
+            AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08))
+        for node in active { node.play(at: deadline) }
+        startClock()
+    }
+
+    private func startClock() {
+        playing = true
+        clock = Timer.publish(every: 1 / 30, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.tick() }
+    }
+
+    private func tick() {
+        guard playing else { return }
+        if mode == .usb {
+            guard let usb, !usb.fault else {
+                failUSB("USB output stopped. Verify the device and assignments.")
+                return
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= nextReading {
+                halReport = usb.diagnostics()
+                nextReading = now + 0.2
+            }
+            let current = usb.seconds
+            if position != current { lastProgress = now }
+            position = current
+            if usb.finished {
+                // The HAL counts a frame as rendered when it fills the buffer, before the device plays it.
+                // Let the last buffers reach the speakers before stopping the device.
+                let frames = Double(max(halReport?.data.frames ?? 0, 512))
+                let until = drainUntil ?? now + 3 * frames / usb.device.rate
+                drainUntil = until
+                if now >= until { stop() }
+            }
+            else if now - lastProgress > 1 { failUSB("USB playback stalled. Recheck the device.", stalled: true) }
+            return
+        }
+        guard engine.isRunning else {
+            pause()
+            discardGraph()
+            playbackError = "Audio stopped. Check the output device before resuming."
+            return
+        }
+        updatePosition()
+        if position >= duration { stop() }
+    }
+
+    private var songEnd: Double {
+        files.indices.filter { mode == .usb || stems[$0].role == .music }.map {
+            Double(files[$0].length) / files[$0].processingFormat.sampleRate
+        }.max() ?? 0
+    }
+
+    private func updatePosition() {
+        guard let node = reference, let time = node.lastRenderTime,
+              time.isSampleTimeValid || time.isHostTimeValid,
+              let cursor = node.playerTime(forNodeTime: time) else { return }
+        position = min(duration, anchor + max(0, Double(cursor.sampleTime) / cursor.sampleRate))
+    }
+
+    func pause() {
+        clock = nil
+        if playing, let usb {
+            halReport = usb.diagnostics(final: true)
+            position = usb.seconds
+        }
+        disarm()
+        if playing && mode == .stereo { updatePosition() }
+        reference = nil
+        if !nodes.isEmpty { engine.stop() }
+        for node in nodes { node.stop() }
+        playing = false
+    }
+
+    func stop() {
+        pause()
+        position = 0
+    }
+
+    func seek(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        let resume = playing
+        if resume { pause() }
+        position = min(duration, max(0, seconds))
+        if resume && mode != .usb && position < duration {
+            do { try play() }
+            catch { playbackError = error.localizedDescription }
+        }
+    }
+
+    func setVolume(_ index: Int, _ value: Float) {
+        guard stems.indices.contains(index), value.isFinite else { return }
+        stems[index].volume = min(1, max(0, value))
+        updateMix()
+    }
+
+    func toggleMute(_ index: Int) {
+        guard stems.indices.contains(index) else { return }
+        stems[index].muted.toggle()
+        updateMix()
+    }
+
+    func toggleSolo(_ index: Int) {
+        guard stems.indices.contains(index) else { return }
+        stems[index].solo.toggle()
+        updateMix()
+    }
+
+    private func updateMix() {
+        usb?.mix(stems)
+        let soloing = stems.contains { $0.role == .music && $0.solo }
+        for (node, stem) in zip(nodes, stems) {
+            node.volume = stem.role == .music ? stem.gain(soloing: soloing) : 0
+        }
+    }
+}
