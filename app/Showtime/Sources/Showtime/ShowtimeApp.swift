@@ -172,9 +172,12 @@ final class Spine: ObservableObject {
             await health()
             await Screens.shared.refresh(token: token())
         } else {
-            // Down for ten seconds: ask launchd to start it, once per run of the app.
+            // Down for ten seconds: ask launchd to start it, once per run of the app, unless
+            // SHOWTIME_SPINE_AUTOSTART=0. That stops only this start: the app still pings its port,
+            // reads the token and restores its output windows, and the menu button still starts it.
             if downSince == nil { downSince = Date() }
-            if !startedOnce, let since = downSince, Date().timeIntervalSince(since) > 10 { startedOnce = true; startSpine() }
+            let allowed = AutoStart.allowed(in: ProcessInfo.processInfo.environment)
+            if AutoStart.due(allowed: allowed, startedOnce: startedOnce, downSince: downSince, now: Date()) { startedOnce = true; startSpine() }
         }
     }
 }
@@ -289,13 +292,12 @@ struct PanelWeb: NSViewRepresentable {
         // panel nor another station (the top bar links to them), or a web process that quit. Seen once
         // on the first launch on Charlie's Mac.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            let probe = "document.getElementById('pg') ? 'panel' : document.getElementById('showtime-bar') ? 'station' : ''"
-            webView.evaluateJavaScript(probe) { [weak self] result, _ in
+            webView.evaluateJavaScript(PageLoad.probe) { [weak self] result, _ in
                 Task { @MainActor in
-                    switch result as? String {
-                    case "panel": self?.retries = 0; self?.listener.announce()
-                    case "station": self?.retries = 0
-                    default: self?.again(webView)
+                    switch PageLoad(probed: result) {
+                    case .panel: self?.retries = 0; self?.listener.announce()
+                    case .station: self?.retries = 0
+                    case .again: self?.again(webView)
                     }
                 }
             }
@@ -305,7 +307,7 @@ struct PanelWeb: NSViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { again(webView) }
 
         private func again(_ webView: WKWebView) {
-            guard retries < 20, let url = loaded?.0 else { return }
+            guard PageLoad.mayRetry(after: retries), let url = loaded?.0 else { return }
             retries += 1
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { webView.load(URLRequest(url: url)) }
         }
