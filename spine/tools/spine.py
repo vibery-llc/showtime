@@ -102,7 +102,7 @@ ACTIONS = {
     ("POST", "/api/presentation"): ("presentation.change", "Change the slides or which one is live.", "air"),
     ("POST", "/api/presentation/import"): ("presentation.import", "Import a PowerPoint into the slides.", "low"),
     ("POST", "/api/presenter"): ("presenter.change", "Change the songs, the service, or what is on the screens.", "air"),
-    ("POST", "/api/presenter/import"): ("presenter.import", "Import a song, a PowerPoint, a picture or a video.", "low"),
+    ("POST", "/api/presenter/import"): ("presenter.import", "Import a song, a Bible, a PowerPoint, a picture or a video.", "low"),
     ("POST", "/api/presenter/plan"): ("presenter.plan", "Make the next Planning Center plan the service. It replaces the service and clears the screens.", "air"),
     ("PUT", "/api/calls"): ("calls.save", "Save the call names said for scenes and cameras.", "low"),
     ("POST", "/api/scene"): ("scene.put", "Put one scene up: on Preview with Studio Mode on, else on Program.", "air"),
@@ -601,7 +601,7 @@ class Handler(mixer.Handler):
         return self._json(200, dict(made.state(), plan=result))
 
     def _presenter_import(self):
-        """POST /api/presenter/import?kind=song|deck|pptx|media&name=FILE with the file as the body.
+        """POST /api/presenter/import?kind=song|bible|deck|pptx|media&name=FILE with the file as the body.
         A song goes into the library, a ProPresenter deck or a PowerPoint into the service as slides, and a picture or
         video is kept for the service or the background (the answer names its file)."""
         made = self.server.presenter
@@ -617,6 +617,13 @@ class Handler(mixer.Handler):
                     self.close_connection = True
                     raise presenter.PresenterError("Choose a song file up to 8 MB.")
                 made_id = made.import_song(name, self.rfile.read(length))
+                return self._json(200, dict(made.state(), made=made_id))
+            if kind == "bible":
+                import bible
+                if not 0 < length <= bible.BIBLE_FILE_MOST:
+                    self.close_connection = True
+                    raise presenter.PresenterError("Choose a Bible file up to 40 MB.")
+                made_id = made.import_bible(name, self.rfile.read(length))
                 return self._json(200, dict(made.state(), made=made_id))
             if kind == "media":
                 if not 0 < length <= presenter.MEDIA_MOST:
@@ -646,7 +653,7 @@ class Handler(mixer.Handler):
                 made_id = made.add_item({"type": "pictures", "title": title, "pictures": pictures, "cues": {}})
                 return self._json(200, dict(made.state(), made=made_id))
             self.close_connection = True
-            raise presenter.PresenterError("Import a song, a ProPresenter deck, a PowerPoint, a picture or a video.")
+            raise presenter.PresenterError("Import a song, a Bible, a ProPresenter deck, a PowerPoint, a picture or a video.")
         except (presenter.PresenterError, presentations.PresentationError) as error:
             return self._json(400, {"error": str(error)})
 
@@ -697,6 +704,20 @@ class Handler(mixer.Handler):
             if self.server.presenter is None:
                 return self._json(503, {"error": "The presenter is not running."})
             return self._presenter_preview()
+        if path == "/api/presenter/heard":
+            # A line of the transcript. Not written to the journal: it is speech, sent line by line.
+            if not self._paired():
+                return
+            if self.server.presenter is None:
+                return self._json(503, {"error": "The presenter is not running."})
+            try:
+                asked = self._asked(8192)
+            except ValueError:
+                return self._json(400, {"error": "Send the line as JSON."})
+            line = asked.get("text") if isinstance(asked, dict) else None
+            if not isinstance(line, str):
+                return self._json(400, {"error": "Send the line as text."})
+            return self._json(200, {"passages": self.server.presenter.hear(line)})
         if path in ("/api/presenter", "/api/presenter/import", "/api/presenter/plan"):
             if not self._paired():
                 return

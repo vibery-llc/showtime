@@ -445,12 +445,15 @@
     if (final) {
       var cmd = Takes.command(text, context());
       if (cmd) { interimEl.className = 'cmd'; obey(cmd); }
-      else { offer(Takes.suggest(text, context())); askModel(text); }
+      else { offer(Takes.suggest(text, context())); askModel(text); tellPresenter(text); }
       interimEl = null;
     }
     while (box.children.length > 200) box.firstChild.remove();
     box.scrollTop = box.scrollHeight;
   }
+  // A Bible passage named in a line ("John chapter three verse sixteen") is offered on the Presenter.
+  // The spine reads the line for passages and keeps nothing else; nothing goes on a screen.
+  function tellPresenter(line) { ask('POST', '/api/presenter/heard', { text: line }).catch(function () {}); }
   // The second tier: the local model picks from the takes open now. It answers in a second or two.
   var asking = null;
   function askModel(line) {
