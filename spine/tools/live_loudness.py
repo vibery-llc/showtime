@@ -30,7 +30,9 @@ import time
 
 LINE = re.compile(r"t:\s*(?P<t>[\d.]+)\s+TARGET:.*?M:\s*(?P<m>-?[\d.]+|-inf|nan)\s+S:\s*(?P<s>-?[\d.]+|-inf|nan)"
                   r"\s+I:\s*(?P<i>-?[\d.]+|-inf|nan) LUFS\s+LRA:\s*(?P<lra>-?[\d.]+|nan) LU"
-                  r"(?:.*?(?<!F)TPK:\s*(?P<tpk>-?[\d.]+|-inf)(?: dBFS)?)?")
+)
+PEAK_TOKEN = r"(?:[+-]?(?:[0-9]+(?:\.[0-9]+)?|inf)|nan)"
+TRUE_PEAK = re.compile(r"(?<!F)\bTPK:\s*(?P<values>" + PEAK_TOKEN + r"(?:\s+" + PEAK_TOKEN + r")*)", re.I)
 # The summary ffmpeg prints when it stops. Its numbers are the ones the final lines use.
 SUMMARY = {"i": re.compile(r"^\s+I:\s+(-?[\d.]+|-inf) LUFS"), "lra": re.compile(r"^\s+LRA:\s+(-?[\d.]+) LU"),
            "tpk": re.compile(r"^\s+Peak:\s+(-?[\d.]+|-inf) dBFS")}
@@ -51,7 +53,10 @@ def parse(line):
     found = LINE.search(line)
     if not found:
         return None
-    reading = {key: number(found.group(key)) for key in ("m", "s", "i", "lra", "tpk")}
+    reading = {key: number(found.group(key)) for key in ("m", "s", "i", "lra")}
+    peak = TRUE_PEAK.search(line)
+    peaks = [number(v) for v in peak.group("values").split()] if peak else []
+    reading["tpk"] = max((v for v in peaks if v is not None), default=None)
     reading["t"] = float(found.group("t"))
     return reading
 
@@ -96,6 +101,7 @@ def run(args, out=sys.stdout):
     proc = subprocess.Popen(command(args.device, args.file, args.minutes), stderr=subprocess.PIPE, text=True, bufsize=1)
     log = open(args.log, "a") if args.log else None
     shown, quiet_since, latest = -args.every, None, None
+    interrupted = False
     try:
         for line in proc.stderr:
             reading = parse(line)
@@ -123,12 +129,16 @@ def run(args, out=sys.stdout):
                   f"whole {fmt(reading['i'], ' LUFS')}  peak {fmt(reading['tpk'], ' dBTP')}  range {fmt(reading['lra'], ' LU')}{note}",
                   file=out, flush=True)
     except KeyboardInterrupt:
+        interrupted = True
         proc.terminate()
     finally:
-        proc.wait()
+        exit_code = proc.wait()
         proc.stderr.close()
         if log:
             log.close()
+    if exit_code != 0 and not interrupted:
+        print(f"Measurement incomplete: ffmpeg exited with status {exit_code}. Any recorded values are partial.", file=out)
+        return 1
     if latest is None:
         print("ffmpeg gave no loudness readings. Check the input name with --list.", file=out)
         return 1

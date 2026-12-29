@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 from live_loudness import parse, run, verdict  # noqa: E402
@@ -24,6 +25,10 @@ class Parse(unittest.TestCase):
         # FTPK is this frame's peak; TPK is the highest since the start. Mixing them up made the
         # peak jump around and the summary report the last frame's peak.
         self.assertEqual(parse(FRAME)["tpk"], -7.5)
+
+    def test_peak_uses_loudest_channel(self):
+        self.assertEqual(parse(FRAME.replace("TPK:  -7.5", "TPK:  -20.0 0.3"))["tpk"], 0.3)
+        self.assertEqual(parse(FRAME.replace("TPK:  -7.5", "TPK:  -inf -7.5 -2.0"))["tpk"], -2.0)
 
     def test_no_reading_yet(self):
         r = parse("[Parsed_ebur128_0 @ 0x1] t: 0.1   TARGET:-23 LUFS    M:-120.7 S:-120.7     I: -70.0 LUFS       LRA:   0.0 LU  FTPK: -inf dBFS  TPK: -inf dBFS")
@@ -45,6 +50,33 @@ class Verdict(unittest.TestCase):
 
     def test_nothing_heard(self):
         self.assertIn("No loudness reading yet", verdict(None, None, -14, -1))
+
+
+class ProcessFailure(unittest.TestCase):
+    def test_partial_read_is_not_a_success(self):
+        proc = types.SimpleNamespace(stderr=io.StringIO(FRAME + "\nFatal read error\n"), wait=lambda: 7)
+        output = io.StringIO()
+        args = types.SimpleNamespace(device=None, file="fixture.wav", minutes=None, every=3.0, target=-14.0, tp=-1.0, log=None)
+        with patch("live_loudness.subprocess.Popen", return_value=proc):
+            self.assertNotEqual(run(args, out=output), 0)
+        self.assertIn("incomplete", output.getvalue().lower())
+        self.assertIn("7", output.getvalue())
+
+    def test_intentional_stop_can_summarize_existing_readings(self):
+        class Interrupting:
+            def __iter__(self):
+                yield FRAME + "\n"
+                raise KeyboardInterrupt()
+            def close(self):
+                pass
+        stopped = []
+        proc = types.SimpleNamespace(stderr=Interrupting(), terminate=lambda: stopped.append(True), wait=lambda: -15)
+        output = io.StringIO()
+        args = types.SimpleNamespace(device=None, file="fixture.wav", minutes=None, every=3.0, target=-14.0, tp=-1.0, log=None)
+        with patch("live_loudness.subprocess.Popen", return_value=proc):
+            self.assertEqual(run(args, out=output), 0)
+        self.assertEqual(stopped, [True])
+        self.assertIn("Measured", output.getvalue())
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
