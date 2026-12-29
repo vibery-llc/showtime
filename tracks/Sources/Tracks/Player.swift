@@ -58,6 +58,36 @@ final class Player: ObservableObject {
     private var preload: Task<USBSession, Error>?
     private var requestID = UUID()
 
+    // One confirmed Arm keeps USB output ready for the rest of the session: after a new song, Stop,
+    // pause, seek or a remap the player prepares the route again by itself. It still checks every
+    // route before it plays. Losing or changing the device, a fault, a mode change or Stop USB output ends it.
+    @Published private(set) var stayArmed = false
+    private var playWhenReady = false
+
+    /// The operator's one confirmed Arm.
+    func goLive() throws {
+        guard mode == .usb, benchEnabled, !offlineOnly else { throw RoutingError.offline }
+        stayArmed = true
+        try armUSB()
+    }
+
+    /// Stop USB output and stop re-arming.
+    func endLive() {
+        stayArmed = false
+        playWhenReady = false
+        stop()
+    }
+
+    /// Prepare the route again if the operator armed earlier and nothing has ended that.
+    private func rearmSoon() {
+        guard stayArmed else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stayArmed, self.mode == .usb, !self.playing, !self.armed, !self.preparingUSB,
+                  self.device != nil, !self.stems.isEmpty, self.usbProblem == nil else { return }
+            try? self.armUSB()
+        }
+    }
+
     private func disarm() {
         requestID = UUID()
         preload?.cancel()
@@ -68,6 +98,12 @@ final class Player: ObservableObject {
     }
 
     @Published private(set) var halReport: HALReport?
+
+    // A song folder's song.json: saved roles, outputs and markers. Slide markers go out as MIDI notes.
+    @Published private(set) var manifest: SongManifest?
+    @Published private(set) var lastSlide: SongManifest.Marker?
+    var sendSlide: ((Int) -> Void)?
+    private var firedThrough = -1.0
     private var nextReading = 0.0
     private var lastProgress = 0.0
     private var drainUntil: Double?
@@ -87,6 +123,13 @@ final class Player: ObservableObject {
         device = next
         outputs = Array(repeating: 0, count: stems.count)
         usbNotice = nil
+        if let next, let saved = manifest?.outputs(for: next.name) {
+            for (i, stem) in stems.enumerated() {
+                if let channel = saved[stem.url.lastPathComponent], next.options(stem.role).contains(channel) {
+                    outputs[i] = channel
+                }
+            }
+        }
     }
 
     func mapUSB(_ channel: Int, to i: Int) {
@@ -102,6 +145,8 @@ final class Player: ObservableObject {
     }
 
     private func failUSB(_ message: String, stalled: Bool = false) {
+        stayArmed = false
+        playWhenReady = false
         let attempted = usb != nil && (playing || !armed)
         if attempted && !playing { halReport = usb?.diagnostics(final: true) }
         selectUSB(nil)
@@ -142,6 +187,10 @@ final class Player: ObservableObject {
                 session.mix(self.stems)
                 self.usb = session
                 self.armed = true
+                if self.playWhenReady {
+                    self.playWhenReady = false
+                    try? self.startUSB()
+                }
             case .failure(let error):
                 self.failUSB(error.localizedDescription)
             }
@@ -205,7 +254,18 @@ final class Player: ObservableObject {
         }
     }
 
+    /// Load a song folder: its stems, then the roles saved in its song.json.
+    func load(_ song: SongFolder) throws {
+        try load(song.stems)
+        manifest = song.manifest
+        for i in stems.indices {
+            if let role = song.manifest?.role(for: stems[i].url.lastPathComponent) { assign(role, to: i) }
+        }
+    }
+
     func load(_ urls: [URL]) throws {
+        manifest = nil
+        lastSlide = nil
         if mode == .usb { selectUSB(nil) }
         let imported = try urls.map(ImportedFile.init)
         let tracks = try imported.map { try AVAudioFile(forReading: $0.url) }
@@ -238,6 +298,7 @@ final class Player: ObservableObject {
 
     func setMode(_ next: OutputMode) {
         guard next != mode else { return }
+        stayArmed = false
         stop()
         discardGraph()
         mode = next
@@ -295,7 +356,16 @@ final class Player: ObservableObject {
 
     func play() throws {
         guard !playing, !files.isEmpty else { return }
-        if mode == .usb && !offlineOnly { try startUSB(); return }
+        if mode == .usb && !offlineOnly {
+            if stayArmed && !armed {
+                // still preparing after a song change or a stop: play as soon as it is ready
+                playWhenReady = true
+                if !preparingUSB { try armUSB() }
+                return
+            }
+            try startUSB()
+            return
+        }
         guard mode == .stereo, !offlineOnly, !benchEnabled else { throw RoutingError.offline }
         guard !stems.contains(where: { $0.role == .unassigned }) else { throw RoutingError.unassigned }
         guard stems.contains(where: { $0.role == .music }) else { throw RoutingError.noMusic }
@@ -336,6 +406,9 @@ final class Player: ObservableObject {
 
     private func startClock() {
         playing = true
+        // The lyrics catch up to wherever play starts, then follow each marker.
+        firedThrough = -1
+        fireMarkers(upTo: position)
         clock = Timer.publish(every: 1 / 30, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.tick() }
     }
@@ -355,6 +428,7 @@ final class Player: ObservableObject {
             let current = usb.seconds
             if position != current { lastProgress = now }
             position = current
+            fireMarkers(upTo: position)
             if usb.finished {
                 // The HAL counts a frame as rendered when it fills the buffer, before the device plays it.
                 // Let the last buffers reach the speakers before stopping the device.
@@ -373,6 +447,7 @@ final class Player: ObservableObject {
             return
         }
         updatePosition()
+        fireMarkers(upTo: position)
         if position >= duration { stop() }
     }
 
@@ -396,6 +471,7 @@ final class Player: ObservableObject {
             position = usb.seconds
         }
         disarm()
+        rearmSoon()
         if playing && mode == .stereo { updatePosition() }
         reference = nil
         if !nodes.isEmpty { engine.stop() }
@@ -408,11 +484,23 @@ final class Player: ObservableObject {
         position = 0
     }
 
+    /// Send the slide markers passed since the last call. When several are due at once (a start in the
+    /// middle of a song, a late timer), only the latest goes out, so the screens never flash through slides.
+    func fireMarkers(upTo now: Double) {
+        guard let marks = manifest?.slides, !marks.isEmpty else { return }
+        let due = marks.filter { $0.at > firedThrough && $0.at <= now }
+        firedThrough = max(firedThrough, now)
+        guard let mark = due.last, let slide = mark.slide else { return }
+        lastSlide = mark
+        sendSlide?(slide)
+    }
+
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
         let resume = playing
         if resume { pause() }
         position = min(duration, max(0, seconds))
+        if resume && mode == .usb && stayArmed && position < duration { playWhenReady = true }
         if resume && mode != .usb && position < duration {
             do { try play() }
             catch { playbackError = error.localizedDescription }

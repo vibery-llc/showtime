@@ -79,6 +79,13 @@ class CoreMidi:
         self.arm = platform.machine().lower() in ("arm64", "aarch64")
         threading.Thread(target=self._keep_connected, daemon=True).start()
 
+    def run_loop(self):
+        """Turn this thread's run loop for as long as the process runs, so CoreMIDI can say when ports change."""
+        self.cf.CFRunLoopRunInMode.argtypes = [ctypes.c_void_p, ctypes.c_double, ctypes.c_bool]
+        mode = ctypes.c_void_p.in_dll(self.cf, "kCFRunLoopDefaultMode")
+        while True:
+            self.cf.CFRunLoopRunInMode(mode, 1.0, False)
+
     def _check(self, status, what):
         if status != 0:
             raise OSError(f"CoreMIDI could not {what} (error {status}).")
@@ -220,8 +227,23 @@ def split_messages(data):
 
 
 def open_midi():
-    """The CoreMIDI connection, or None where there is no CoreMIDI."""
-    try:
-        return CoreMidi()
-    except (OSError, AttributeError, ValueError):
-        return None
+    """The CoreMIDI connection, or None where there is no CoreMIDI.
+
+    CoreMIDI tells a client about ports that appear later (another app's virtual source, such as
+    SHOWTIME Tracks, or a network session) only through the run loop of the thread that made the
+    client. The spine's threads have no run loop, so the client is made on a thread of its own that
+    keeps one turning. Without it a port that comes up after the spine is never listed."""
+    made, ready = {}, threading.Event()
+
+    def run():
+        try:
+            made["midi"] = CoreMidi()
+        except (OSError, AttributeError, ValueError):
+            made["midi"] = None
+        ready.set()
+        if made["midi"] is not None:
+            made["midi"].run_loop()
+
+    threading.Thread(target=run, name="coremidi", daemon=True).start()
+    ready.wait(10)
+    return made.get("midi")

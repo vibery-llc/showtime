@@ -176,4 +176,42 @@ extension USBTests {
         XCTAssertFalse(player.armed)
         XCTAssertNil(player.device)
     }
+
+    @MainActor
+    func testOneArmLastsAcrossSongsAndStopsUntilTheDeviceGoes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+        func song() throws {
+            try player.load(Demo.write(to: dir, rate: 48000))
+            for i in 0..<3 { player.assign(.music, to: i) }
+            player.selectUSB(fixture)
+            for (i, c) in [5, 5, 7, 11].enumerated() { player.mapUSB(c, to: i) }
+        }
+        func waitArmed() async throws {
+            for _ in 0..<250 where !player.armed { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+        try song()
+        try player.goLive()
+        try await waitArmed()
+        XCTAssertTrue(player.armed)
+        player.stop()
+        XCTAssertFalse(player.armed)
+        try await waitArmed()
+        XCTAssertTrue(player.armed, "Stop re-arms by itself after one Arm")
+        try song()                       // the next song: new stems, same device
+        try await waitArmed()
+        XCTAssertTrue(player.armed, "A new song re-arms by itself")
+        XCTAssertTrue(player.stayArmed)
+        player.refreshUSB([])            // the device goes away
+        XCTAssertFalse(player.stayArmed)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(player.armed)
+        player.selectUSB(fixture)
+        for (i, c) in [5, 5, 7, 11].enumerated() { player.mapUSB(c, to: i) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(player.armed, "After a device change the operator arms again")
+    }
 }

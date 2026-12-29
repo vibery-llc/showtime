@@ -15,6 +15,13 @@ private let mint = Color(red: 0.32, green: 0.93, blue: 0.76)
 private let colors: [Color] = [mint, .purple, .orange, .cyan, .pink]
 
 private let simulated = CommandLine.arguments.contains("--simulate-usb")
+private let midiOut = MIDIOut()
+/// `--set PATH` opens a set folder at launch; otherwise the last set opened.
+private let launchSet: URL? = {
+    let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--set"), i + 1 < args.count { return URL(fileURLWithPath: args[i + 1]) }
+    return UserDefaults.standard.string(forKey: "setPath").map { URL(fileURLWithPath: $0) }
+}()
 private let simulation = USBDevice(id: 9999, uid: "simulation", stream: 9998,
     name: "Simulation only", manufacturer: "SHOWTIME", channels: 24, rate: 48000)
 
@@ -35,8 +42,91 @@ struct Mixer: View {
     @State private var picking = false
     @State private var scrubbing = false
     @State private var preview = 0.0
+    @State private var songs: [SongFolder] = []
+    @State private var setURL: URL?
+    @State private var current: SongFolder?
+    @State private var pickingSet = false
 
     var body: some View {
+        HStack(spacing: 0) {
+            setList
+            main
+        }
+        .background(Color(red: 0.065, green: 0.073, blue: 0.094))
+        .onAppear {
+            player.sendSlide = { midiOut.tap(note: $0) }
+            if let launchSet, songs.isEmpty { openSet(launchSet) }
+        }
+    }
+
+    private var setList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SET").tracking(2).bold().font(.caption).padding(.top, 34)
+            if songs.isEmpty {
+                Text("Open a folder of song folders.").foregroundStyle(.secondary).font(.callout)
+            }
+            ForEach(Array(songs.enumerated()), id: \.element.id) { n, song in
+                Button { choose(song) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(n + 1)").monospacedDigit().foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(song.title).font(.headline).lineLimit(1)
+                            if let sub = song.manifest?.subtitle, !sub.isEmpty {
+                                Text(sub).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                    .background(current == song ? mint.opacity(0.18) : .white.opacity(0.04),
+                                in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain)
+            }
+            .disabled(player.playing || preparing)
+            Spacer()
+            Button("Open set…") { pickingSet = true }.disabled(player.playing)
+            Text(midiOut.ready ? "Lyrics follow over MIDI · \(MIDIOut.name)" : "MIDI unavailable")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 24)
+        .frame(width: 230)
+        .background(.black.opacity(0.25))
+        .fileImporter(isPresented: $pickingSet, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { openSet(url) }
+        }
+    }
+
+    private func openSet(_ url: URL) {
+        do {
+            songs = try SongFolder.set(url)
+            setURL = url
+            UserDefaults.standard.set(url.path, forKey: "setPath")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func choose(_ song: SongFolder) {
+        guard !player.playing else { return }
+        do {
+            let fresh = try SongFolder.read(song.url)
+            try player.load(fresh)
+            current = fresh
+            title = fresh.title
+            clearDemo()
+            if player.mode == .usb {
+                refresh()
+                if let saved = fresh.manifest?.usb?.keys,
+                   let match = devices.first(where: { d in saved.contains { d.name.localizedCaseInsensitiveContains($0) } }) {
+                    player.selectUSB(match)
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private var section: String? {
+        player.manifest?.sections.last(where: { $0.at <= player.position })?.label
+    }
+
+    private var main: some View {
         VStack(spacing: 22) {
             HStack {
                 Image(systemName: "waveform").foregroundStyle(mint).font(.title)
@@ -86,13 +176,13 @@ struct Mixer: View {
         .onChange(of: player.stems) { _, _ in result = nil }
         .padding(32)
         .frame(minWidth: 850, minHeight: 630)
-        .background(Color(red: 0.065, green: 0.073, blue: 0.094))
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .aiff],
                       allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
                 guard let first = urls.first else { return }
                 try player.load(urls)
+                current = nil
                 title = urls.count == 1 ? first.deletingPathExtension().lastPathComponent :
                     first.deletingLastPathComponent().lastPathComponent
                 clearDemo()
@@ -146,6 +236,7 @@ struct Mixer: View {
         if player.mode == .stereo { return player.benchEnabled ? "Stereo disabled in bench mode" : "System output · Music only" }
         if player.playing { return "USB running · −5 dBFS ceiling" }
         if player.preparingUSB { return "Preparing USB · No playback" }
+        if player.stayArmed { return player.armed ? "USB armed · stays armed between songs" : "USB preparing next song…" }
         return player.armed ? "USB armed · −5 dBFS ceiling" : "USB disarmed"
     }
 
@@ -186,16 +277,16 @@ struct Mixer: View {
                     }
                 }.disabled(player.playing || player.usbProblem != nil)
                 if player.benchEnabled {
-                    Button(player.preparingUSB ? "Cancel preload" : player.armed ? "Disarm" : "Arm USB…") {
-                        if player.armed || player.preparingUSB { player.stop() } else { confirmArm = true }
-                    }.disabled(player.playing || player.usbProblem != nil)
-                    .alert("Arm for one supervised play?", isPresented: $confirmArm) {
+                    Button(player.stayArmed ? "Stop USB output" : player.preparingUSB ? "Cancel preload" : "Arm USB…") {
+                        if player.stayArmed || player.preparingUSB { player.endLive() } else { confirmArm = true }
+                    }.disabled((player.playing && !player.stayArmed) || (player.usbProblem != nil && !player.stayArmed))
+                    .alert("Arm USB output for this session?", isPresented: $confirmArm) {
                         Button("Cancel", role: .cancel) {}
                         Button("Arm USB") {
-                            do { try player.armUSB() } catch { self.error = error.localizedDescription }
+                            do { try player.goLive() } catch { self.error = error.localizedDescription }
                         }
                     } message: {
-                        Text("Fixed attenuation removed. The same settings can now be 40 dB louder. Verify speaker isolation, low gain and cue routing. USB peaks are capped at −5 dBFS. Play starts audio.")
+                        Text("It stays armed for every song until you press Stop USB output, change device or mode, or the device faults. Verify speaker isolation, low gain and cue routing. USB peaks are capped at −5 dBFS. Play starts audio.")
                     }
                 } else { Text("USB playback locked").foregroundStyle(.orange) }
             }
@@ -251,15 +342,21 @@ struct Mixer: View {
                         .font(.title2).frame(width: 52, height: 52)
                         .foregroundStyle(.black).background(mint, in: Circle())
                 }.keyboardShortcut(.space, modifiers: [])
-                    .disabled(player.mode == .usb && !player.playing && !player.armed)
+                    .disabled(player.mode == .usb && !player.playing && !player.armed && !player.stayArmed)
                     .accessibilityLabel(player.playing ? "Pause" : "Play")
                 Button { player.stop() } label: {
                     Image(systemName: "stop.fill").font(.title3).frame(width: 36, height: 36)
                 }.accessibilityLabel("Stop")
                 VStack(alignment: .leading, spacing: 5) {
                     Text(preparing ? "Preparing demo…" : title).font(.title2.bold()).lineLimit(1)
-                    Text(player.playing ? "PLAYING" : player.position > 0 ? "PAUSED" : "STOPPED")
-                        .font(.caption.bold()).tracking(1.5).foregroundStyle(mint)
+                    HStack(spacing: 10) {
+                        Text(player.playing ? "PLAYING" : player.position > 0 ? "PAUSED" : "STOPPED")
+                            .font(.caption.bold()).tracking(1.5).foregroundStyle(mint)
+                        if let section { Text(section.uppercased()).font(.caption.bold()).tracking(1.5) }
+                        if let slide = player.lastSlide?.slide {
+                            Text("Lyrics → slide \(slide + 1)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Spacer()
                 Text(clock(scrubbing ? preview : player.position)).font(.system(size: 30, weight: .medium))
@@ -352,6 +449,7 @@ struct Mixer: View {
                 demoFolder = folder
                 for i in 0..<3 { player.assign(.music, to: i) }
                 title = "First Light  ·  96 BPM"
+                current = nil
             } catch {
                 try? FileManager.default.removeItem(at: folder)
                 self.error = error.localizedDescription
