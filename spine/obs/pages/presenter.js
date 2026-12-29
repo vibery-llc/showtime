@@ -9,6 +9,7 @@
   try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var state = null, chosen = null, since = 0, busy = false, editing = null, cueFor = null, backgroundsKnown = [];
+  var serviceNow = null;   // the presenter item that is the service order's current item (topbar.js)
 
   function note(text) { $('status').textContent = text || ''; $('status').title = text || ''; }
   if (!token) note('This page is not paired. Open it from the address the spine prints, with presenter.html in place of stage.html.');
@@ -56,10 +57,14 @@
 
   // ---- drawing ----
   function show(s) {
-    if (!state) $('songLibrary').open = !s.service.items.length;
+    var first = !state;
+    if (first) $('songLibrary').open = !s.service.items.length;
     state = s;
     if (chosen && !item(chosen)) chosen = null;
+    // On first load the service order wins over whatever is still on screen from before.
+    if (first && serviceNow && item(serviceNow)) chosen = serviceNow;
     if (!chosen && s.live.itemId) chosen = s.live.itemId;
+    if (!chosen && serviceNow && item(serviceNow)) chosen = serviceNow;   // the item the service order is on
     if (!chosen && s.service.items.length) chosen = s.service.items[0].id;
     drawService(); drawLibrary(); drawItem(); drawRight();
   }
@@ -171,8 +176,9 @@
       var key = it.key || (it.song && it.song.key);
       if (key) part('songKey', key);
       if (live) part('liveLabel', 'On screen');
+      else if (it.id === serviceNow) part('serviceNow', 'Now in the service');
       browse.setAttribute('aria-label', (n + 1) + '. ' + it.title + ', ' + kind +
-        (key ? ', key ' + key : '') + (live ? ', on screen' : ''));
+        (key ? ', key ' + key : '') + (live ? ', on screen' : it.id === serviceNow ? ', now in the service' : ''));
       li.appendChild(browse);
       if (selected && !$('serviceTools').hidden) li.appendChild(itemActions(it, n));
       list.appendChild(li);
@@ -203,7 +209,7 @@
       return !find || (s.title + ' ' + s.author + ' ' + s.ccli).toLowerCase().indexOf(find) >= 0;
     });
     if (!state.library.length) {
-      var li = document.createElement('li'); li.className = 'hint'; li.textContent = 'No songs yet. Import SongSelect or ChordPro files, or make a new song.';
+      var li = document.createElement('li'); li.className = 'hint'; li.textContent = 'No songs yet. Import OpenLyrics, SongPro, SongSelect or ChordPro files, or make a new song.';
       list.appendChild(li);
     }
     songs.slice(0, 300).forEach(function (s) {
@@ -541,6 +547,7 @@
   document.addEventListener('keydown', function (e) {
     var t = e.target;
     if (document.querySelector('dialog[open]') || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'))) return;
+    if (t && t.closest && t.closest('.stb')) return;   // the shared bar's buttons and links keep their own keys
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var k = e.key;
     if (k === 'F1' || k === '.') { e.preventDefault(); clear('all'); return; }
@@ -923,5 +930,25 @@
       .then(function (live) { if (live.rev !== since) return load(); })
       .then(watch, function () { note('Lost the spine. Trying again…'); setTimeout(function () { load().then(function () { note(''); }, function () {}).then(watch); }, 1500); });
   }
+  // Next service item moves every station: when the service order moves on, Presenter opens the item
+  // that goes with it, ready to show. Nothing goes on the screens until someone takes a slide.
+  window.addEventListener('showtime:station', function (e) {
+    var now = e.detail.service && e.detail.service.now, id = now ? now.presenterItem : null;
+    if (id === serviceNow) return;
+    serviceNow = id;
+    if (!state) return;
+    if (id && item(id) && document.querySelector('dialog[open]')) { servicePending = id; drawService(); return; }
+    servicePending = null;
+    if (id && item(id)) { chosen = id; drawService(); drawItem(); }
+    else drawService();
+  });
+  // A move made while a dialog was open is applied when the last dialog closes.
+  var servicePending = null;
+  document.addEventListener('close', function (e) {
+    if (!(e.target instanceof HTMLDialogElement) || !servicePending || document.querySelector('dialog[open]')) return;
+    var id = servicePending; servicePending = null;
+    if (state && id === serviceNow && item(id)) { chosen = id; drawService(); drawItem(); }
+  }, true);
+
   if (token) load().then(watch, function (e) { note(e.message); setTimeout(function () { location.reload(); }, 3000); });
 })();

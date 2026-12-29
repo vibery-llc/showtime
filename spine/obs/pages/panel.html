@@ -105,13 +105,14 @@
   #note { padding: 10px 16px; background: #3b2a10; color: var(--warn); }
 </style>
 
+<div id="showtime-bar" data-station="cameras"></div>
+<script src="topbar.js"></script>
 <header>
-  <span class="brand">vibery:SHOWTIME<small>Service Panel · spike</small></span>
+  <span class="brand"><small>Cameras · Service Panel spike</small></span>
   <span id="title"></span>
   <span id="health"><span class="lamp"></span>Connecting…</span>
   <span class="chip" id="decider" title="What suggests takes">Rules</span>
   <button id="names-open" type="button">Call names</button>
-  <button id="mode" type="button" title="Rehearsal: takes are written in the log only. Live: takes go to OBS.">Rehearsal</button>
   <span id="clock">--:--</span>
 </header>
 <div id="note" hidden></div>
@@ -133,8 +134,7 @@
     </section>
     <section class="bar">
       <button id="take" type="button">TAKE</button>
-      <button id="next" type="button">Next part ▸</button>
-      <button id="safe" type="button">Safe scene</button>
+      <button id="next" type="button" title="Press twice: the first press says what will happen">Next part ▸</button>
     </section>
     <section class="card">
       <h2>Scenes <span class="muted">· click to put up</span></h2>
@@ -179,13 +179,14 @@
   var $ = function (id) { return document.getElementById(id); };
   var token = location.hash.slice(1);
   try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
-  var live = false;            // false: rehearsal, takes are only logged
+  var live = false;            // false: rehearsal, takes are only logged. Every station shares it (topbar.js).
   var rd = null, obs = null, health = null, keys = [], frames = {}, suggestions = [], calls = [], callProblems = [];
   var native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.showtime;   // the SHOWTIME app's window
   var model = { name: null, down: false, retryAt: 0 }, recent = [];
 
   function ask(method, path, body) {
     var headers = { 'X-Kit-Token': token, 'X-Kit-Source': 'panel' };
+    if (live && method === 'POST') headers['X-Showtime-Mode'] = 'live';   // the spine refuses it if a station went to Rehearsal
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(path, { method: method, cache: 'no-store', headers: headers, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); });
@@ -351,7 +352,7 @@
     $('left').className = 'left' + (c && c.leftSeconds < 0 ? ' over' : '');
     $('nexttitle').textContent = n ? n.title : '—';
     // On the last part Next ends the run, which records when that part ended.
-    $('next').textContent = c ? (n ? 'Next part ▸' : 'End the service ▸') : n ? 'Start: ' + n.title : 'Next part ▸';
+    if (!$('next').hasAttribute('data-armed')) $('next').textContent = c ? (n ? 'Next part ▸' : 'End the service ▸') : n ? 'Start: ' + n.title : 'Next part ▸';
     $('next').disabled = !n && !c;
   }
 
@@ -423,6 +424,7 @@
     }
     call.then(function (a) {
       if (a.status === 200) log('Took ' + label, 'done'); else log(label + ': ' + (a.data.error || 'refused (' + a.status + ')'), 'err');
+      if (a.status === 409 && a.data.mode) window.ShowtimeBar.refresh();   // another station changed the mode
       pollRundown(); pollHealth();
     }).catch(function () { log(label + ': the spine did not answer', 'err'); });
   }
@@ -559,16 +561,30 @@
   });
 
   // ---- controls ----
-  $('mode').addEventListener('click', function () {
-    live = !live;
-    $('mode').textContent = live ? 'LIVE · takes go to OBS' : 'Rehearsal';
-    $('mode').className = live ? 'live' : '';
+  // Rehearsal or Live is the same for every station: the top bar switches it, and says when it changed.
+  window.addEventListener('showtime:station', function (e) {
+    var now = e.detail.mode === 'live';
+    if (now === live) return;
+    live = now;
     log(live ? 'Live: takes now go to OBS' : 'Rehearsal: takes are only logged');
     drawSuggestions();
   });
   $('take').addEventListener('click', function () { act({ action: 'take', label: 'Take' }); });
-  $('next').addEventListener('click', function () { act({ action: 'rundown.next', label: 'Next part' }); });
-  $('safe').addEventListener('click', function () { act({ action: 'safe', label: 'Safe scene' }); });
+  // Next service item takes two presses: the first says what the second will do. It moves every
+  // station, since Presenter follows the service order too.
+  // The second press moves from the part shown when it was armed, or is refused as stale.
+  var nextArmed = null;
+  window.ShowtimeBar.twoPress($('next'), function () {
+    var n = rd && rd.next, c = rd && rd.current;
+    if (!n && !c) return null;
+    nextArmed = { from: c ? c.itemId : null, target: n ? n.itemId : null };
+    return 'Press again: ' + (n ? (c ? 'next is ' : 'start with ') + n.title : 'end the service');
+  }, function () {
+    var armed = nextArmed || {}; nextArmed = null;
+    var c = rd && rd.current, n = rd && rd.next;
+    if (armed.from !== (c ? c.itemId : null) || armed.target !== (n ? n.itemId : null)) { log('Next part: stale, the service moved on. Press Next again.', 'err'); return; }
+    act({ action: 'rundown.next', label: 'Next part', from: armed.from });
+  });
   document.addEventListener('keydown', function (e) {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (e.key === 'Enter' && suggestions[0] && !(e.target.tagName === 'BUTTON' && e.target !== document.body)) { e.preventDefault(); accept(suggestions[0]); }

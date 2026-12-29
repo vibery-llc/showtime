@@ -4,7 +4,7 @@
 # Exits 1 if any of them fails, after running them all. Run from anywhere: tools/test_all.sh
 cd "$(dirname "$0")/.." || exit 1
 failed=()
-for name in test_remote test_show test_rundown test_follow test_mixer test_presentations test_presenter test_prop_follow test_spine test_decide; do
+for name in test_remote test_show test_rundown test_follow test_mixer test_presentations test_presenter test_prop_follow test_spine test_decide test_station; do
   echo "== tools/$name.py"
   if ! python3 -B "tools/$name.py" >"/tmp/kit-$name.$$.log" 2>&1; then
     failed+=("tools/$name.py")

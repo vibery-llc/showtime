@@ -754,6 +754,60 @@ test("confidence preserves ChordPro positions, transposes slash bass and keeps p
   }
 });
 
+test("OpenLyrics and SongPro files import from the song library with their sections, order and clean words", async ({ page }) => {
+  const { base, token } = await start();
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await expect(page.locator("#importsongs")).toHaveAttribute("accept", /\.xml/);
+  await page.locator("#importsongs").setInputFiles([
+    { name: "morning.xml", mimeType: "application/xml", buffer: Buffer.from(
+      '<?xml version="1.0" encoding="UTF-8"?><song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9">'
+      + "<properties><titles><title>Morning Light</title></titles><verseOrder>v1 c v1</verseOrder></properties><lyrics>"
+      + '<verse name="v1"><lines><chord root="G"/>Morning comes<br/>Every shadow flees</lines></verse>'
+      + '<verse name="c"><lines>Sing it out<br/>Sing it loud</lines></verse></lyrics></song>') },
+    { name: "harbor.sng", mimeType: "text/plain", buffer: Buffer.from(
+      "@title=Harbor Song\n@key=D\n\n# Verse 1\n[D]Out on the [A]water\nWe [G]sail tonight\n> a note\n\n# Chorus\nHarbor lights\n") },
+  ]);
+  await expect(page.locator("#status")).toContainText("2 of 2 songs imported");
+  await page.getByRole("button", { name: "Add Morning Light to the service" }).click();
+  const tiles = page.locator("#grid .tile");
+  await expect(tiles).toHaveCount(3);
+  await expect(tiles.nth(0)).toContainText("Morning comes");
+  await expect(tiles.nth(1)).toContainText("Sing it out");
+  await expect(tiles.nth(2)).toContainText("Morning comes");
+  await page.getByRole("button", { name: "Add Harbor Song to the service" }).click();
+  await expect(tiles.first()).toContainText("Out on the water");
+  await expect(page.locator("#grid")).not.toContainText("a note");
+  await expect(page.locator("#grid")).not.toContainText("[D]");
+  await page.screenshot({ path: PROOF + "/song-formats-1440.png" });
+});
+
+// Words sung in square brackets used to be dropped, and the blank line they left split the slide.
+for (const width of [1440, 375]) {
+  test(`at ${width} wide: words in square brackets survive import, the editor and a save`, async ({ page }) => {
+    const { base, token } = await start();
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + "/obs/pages/presenter.html#" + token);
+    await page.locator("#importsongs").setInputFiles({ name: "rock.xml", mimeType: "application/xml", buffer: Buffer.from(
+      '<?xml version="1.0" encoding="UTF-8"?><song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9">'
+      + "<properties><titles><title>Rock of Ages</title></titles></properties><lyrics>"
+      + '<verse name="v1"><lines><chord root="G"/>Rock of Ages<br/>[Selah]</lines></verse></lyrics></song>') });
+    await expect(page.locator("#library")).toContainText("Rock of Ages");
+    await page.getByRole("button", { name: "Add Rock of Ages to the service" }).click();
+    const tiles = page.locator("#grid .tile");
+    await expect(tiles).toHaveCount(1);
+    await expect(tiles.first()).toContainText("Rock of Ages\n[Selah]", { useInnerText: true });
+    await page.screenshot({ path: `${PROOF}/song-brackets-${width}.png` });
+    await page.getByRole("button", { name: "Edit song" }).click();
+    await expect(page.locator("#songtext")).toHaveValue(/\[G\]Rock of Ages\n\\\[Selah\]/);
+    await expect(page.locator("#songpreview .mini")).toHaveCount(1);
+    await page.screenshot({ path: `${PROOF}/song-brackets-editor-${width}.png` });
+    await page.locator("#savesong").click();
+    await expect(page.locator("#songdialog")).toBeHidden();
+    await expect(tiles).toHaveCount(1);
+    await expect(tiles.first()).toContainText("Rock of Ages\n[Selah]", { useInnerText: true });
+  });
+}
+
 test("confidence rehearsal follows song keys across cues and clears them for notes", async ({ page }) => {
   const { base } = await start();
   await page.goto(base + "/obs/pages/looks.html");

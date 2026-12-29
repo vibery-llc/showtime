@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- vibery:SHOWTIME Tracks station. Tracks itself is a Mac app (tracks/ in this repository) that runs on
+     the music director's computer, because it plays audio to an interface there. This page is its
+     place in the one app: it says that, and shows the part this spine can see, which is whether
+     Presenter follows Tracks over MIDI and the last MIDI message it heard. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHOWTIME · Tracks</title>
+<style>
+  :root { --ground: #0f1620; --surface: #172230; --hairline: #3a4f69; --ink: #f6efe0; --ink-muted: #a9b4c2; --ok: #6cb6f5; --warn: #f5b83d;
+          --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/22px var(--sans); }
+  .page { max-width: 880px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  p { margin: 0; color: var(--ink-muted); }
+  .card { border-radius: 16px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+  dt { color: var(--ink-muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .warn { color: var(--warn); }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="showtime-bar" data-station="tracks"></div>
+<script src="topbar.js"></script>
+<div class="page">
+  <h1>Tracks</h1>
+  <p>Tracks plays the backing tracks, click and guide on the music director's Mac, in its own app (<code>tracks/</code>). It sends a MIDI note for each song section, and Presenter can follow it to move the words.</p>
+  <section class="card" aria-labelledby="follow-title">
+    <h2 id="follow-title" style="margin:0;font-size:17px">Words follow Tracks</h2>
+    <dl>
+      <dt>Presenter listens</dt><dd id="followmode">…</dd>
+      <dt>MIDI input</dt><dd id="input">…</dd>
+      <dt>Last heard</dt><dd id="heard">Nothing yet</dd>
+    </dl>
+    <p id="why" class="warn" hidden></p>
+    <p>Change these in Presenter, under Settings › MIDI.</p>
+  </section>
+</div>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function load() {
+    window.ShowtimeBar.ask('GET', '/api/presenter').then(function (a) {
+      if (a.status !== 200) { $('why').hidden = false; $('why').textContent = a.data.error || 'Presenter is not answering.'; return; }
+      var m = (a.data.settings || {}).midi || {}, s = a.data.midi || {};
+      $('followmode').textContent = m.inputMode === 'index' ? 'Yes, each note picks a slide' + (m.inputChannel ? ' (channel ' + m.inputChannel + ')' : '') : 'No, following is off';
+      $('input').textContent = m.input || 'None chosen';
+      var h = s.heard;
+      $('heard').textContent = h ? h.type + ' ' + h.number + ' (value ' + h.value + ') on channel ' + h.channel + (h.at ? ' at ' + h.at : '') : 'Nothing yet';
+      $('why').hidden = !s.why; $('why').textContent = s.why || '';
+    }).catch(function () {});
+  }
+  load(); setInterval(load, 3000);
+})();
+</script>
+</body>
+</html>

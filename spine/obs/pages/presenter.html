@@ -8,7 +8,7 @@
   :root { color-scheme: dark; font: 14px/1.4 system-ui, sans-serif; background: #0d131c; color: #e9eef6;
           --panel: #141d29; --line: #2a374a; --soft: #8a9ab0; --live: #e5484d; --next: #f2c94c; --go: #3fb27f }
   * { box-sizing: border-box }
-  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr; overflow: hidden }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden }
   button, input, textarea, select { font: inherit; color: inherit; background: #1c2838; border: 1px solid #3a4a60; border-radius: 6px; padding: 6px 10px }
   button { cursor: pointer; min-height: 32px }
   button:hover { border-color: #6c84a6 }
@@ -72,6 +72,7 @@
   .browse .songKey { font-size: 13px; color: var(--muted); font-weight: 600 }
   .browse .liveLabel { white-space: nowrap; color: oklch(81% .126 18); font-weight: 650; font-size: 12px }
   .browse .liveLabel::before { content: "●"; margin-right: 4px; font-size: 9px }
+  .browse .serviceNow { white-space: nowrap; color: #adc9ec; font-weight: 650; font-size: 12px }
   #service li.missing .name { color: oklch(80% .115 62) }
   .itemActions { display: flex; padding: 0 8px 8px; gap: 5px }
   .itemActions button { flex: 1; font-size: 13px; padding: 4px }
@@ -166,6 +167,8 @@
 <script src="presenter.js" defer></script>
 </head>
 <body>
+<div id="showtime-bar" data-station="presenter"></div>
+<script src="topbar.js"></script>
 <header>
   <h1>Presenter</h1>
   <button id="back" title="Previous slide (Left arrow, Page Up)">◀ Previous</button>
@@ -204,7 +207,7 @@
     </details>
     <details id="songLibrary">
       <summary>Song library<span id="songCount"></span></summary>
-      <div class="row"><button id="newsong">New song</button><button type="button" id="importbutton" title="ProPresenter .pro and .probundle files, SongSelect .txt, ChordPro or plain text">Import</button><input type="file" id="importsongs" accept=".pro,.probundle,.txt,.cho,.chopro,.chordpro,.crd,.text" hidden multiple></div>
+      <div class="row"><button id="newsong">New song</button><button type="button" id="importbutton" title="ProPresenter .pro and .probundle files, OpenLyrics .xml, SongPro .sng, SongSelect .txt, ChordPro or plain text">Import</button><input type="file" id="importsongs" accept=".pro,.probundle,.xml,.sng,.songpro,.txt,.cho,.chopro,.chordpro,.crd,.text" hidden multiple></div>
       <input id="search" type="search" placeholder="Find a song by title, author or CCLI number" aria-label="Find a song">
       <ul id="library" aria-label="Song library"></ul>
     </details>
@@ -241,7 +244,7 @@
   <form method="dialog" id="songform">
     <h3 id="songheading">Song</h3>
     <p class="hint">Sections go under headings like [Verse 1], [Chorus] or [Bridge]. A blank line inside a section starts a new slide, and the slides show beside the words as you type. Add a lighting cue to a heading: [Chorus] cue 1:60 sends note 60 on channel 1 when the chorus starts. Order names the sections as they are sung, like V1 C V2 C B C.</p>
-    <p class="hint">For Confidence, put Key: G above the first section and chords before the syllable, like [G]Over the [D/F#]hills.</p>
+    <p class="hint">For Confidence, put Key: G above the first section and chords before the syllable, like [G]Over the [D/F#]hills. To sing a word that would read as a heading, put a backslash first: \Chorus.</p>
     <div class="reflow">
       <label>Words <textarea id="songtext" rows="24" spellcheck="false"></textarea></label>
       <div><h2>Slides <span id="previewcount"></span></h2><div id="songpreview" aria-live="polite"></div></div>

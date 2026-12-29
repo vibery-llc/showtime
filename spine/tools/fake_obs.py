@@ -67,6 +67,8 @@ class FakeObs:
         self.failing = set()   # request types to answer "not ready" (207), as OBS does while it is still starting
         self.pictures = {}     # source name -> (r, g, b): what a PNG screenshot of it shows. A source not listed has no PNG screenshot.
         self.collection = COLLECTION
+        self.streaming = None  # seconds the stream has been running, or None when it is not
+        self.recording = None  # the same for the recording
         self.cameras = {}      # scene -> its items, top first as OBS draws them: [{"id", "source", "enabled"}] (see add_cameras)
         self.made = {}         # inputs added with CreateInput: name -> {"kind", "settings", "scene", "muted"}
         self.on_request = None  # called with (requestType, requestData) before each request is answered
@@ -292,6 +294,9 @@ class FakeObs:
                 return 100, {"sceneItemEnabled": item["enabled"]}
             item["enabled"] = bool(d["sceneItemEnabled"])
             return 100, None
+        if kind in ("GetStreamStatus", "GetRecordStatus"):
+            seconds = self.streaming if kind == "GetStreamStatus" else self.recording
+            return 100, {"outputActive": seconds is not None, "outputDuration": int((seconds or 0) * 1000)}
         if kind == "GetSpecialInputs":
             return 100, dict(self.special)
         if kind in ("GetInputMute", "ToggleInputMute"):
@@ -350,6 +355,7 @@ def main():
     parser.add_argument("--studio", action="store_true", help="start with Studio Mode on")
     parser.add_argument("--cameras", action="append", default=[], metavar="SCENE=A,B", help="a scene of cameras, the first on top, all hidden")
     parser.add_argument("--pictures", action="store_true", help="give every scene and camera a picture of its own colour, for the Service Panel's thumbnails")
+    parser.add_argument("--streaming", type=int, metavar="SECONDS", help="say a stream has been running this many seconds")
     parser.add_argument("--exit-with-stdin", action="store_true", help="stop when standard input closes, so it never outlives the test that started it")
     args = parser.parse_args()
     # A signal to stop only leaves a note, which the wait below looks at. Python's own way, an
@@ -361,6 +367,7 @@ def main():
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: asked_to_stop.append(True))
     fake = FakeObs(args.password, port=args.port, studio=args.studio)
+    fake.streaming = args.streaming
     for given in args.cameras:
         scene, _, names = given.partition("=")
         fake.add_cameras(scene, [name for name in names.split(",") if name])

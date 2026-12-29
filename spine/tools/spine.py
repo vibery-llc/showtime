@@ -60,6 +60,7 @@ import pco
 import presenter
 import prop_follow
 import remote
+import station
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = Path.home() / "Library/Logs/Streamer Kit"
@@ -77,6 +78,10 @@ FRAME_KEEP = 0.6                 # seconds a frame is shared between panels befo
 # The Service Panel spike (obs/pages/panel.html). Served like the Stage app's own files.
 remote.FILES["/obs/pages/panel.html"] = ("obs/pages/panel.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/takes.js"] = ("obs/pages/takes.js", "text/javascript; charset=utf-8")
+# The one app: the top bar every station shares, and the Status station (tools/station.py).
+remote.FILES["/obs/pages/topbar.js"] = ("obs/pages/topbar.js", "text/javascript; charset=utf-8")
+remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; charset=utf-8")
+remote.FILES["/obs/pages/tracks.html"] = ("obs/pages/tracks.html", "text/html; charset=utf-8")
 # The presenter (tools/presenter.py): the operator's page, and the page each screen shows.
 remote.FILES["/obs/pages/presenter.html"] = ("obs/pages/presenter.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/presenter.js"] = ("obs/pages/presenter.js", "text/javascript; charset=utf-8")
@@ -102,6 +107,7 @@ ACTIONS = {
     ("PUT", "/api/calls"): ("calls.save", "Save the call names said for scenes and cameras.", "low"),
     ("POST", "/api/scene"): ("scene.put", "Put one scene up: on Preview with Studio Mode on, else on Program.", "air"),
     ("POST", "/api/camera"): ("camera.take", "Put one camera up in the camera scene by hand. Following goes off.", "air"),
+    ("POST", "/api/station"): ("station.change", "Switch every station between Rehearsal and Live, tick the before-going-live list, or say the stream was watched.", "low"),
 }
 NOT_RECORDED = {"/api/presentation/import", "/api/presenter/import"}   # its body is a file: only its size is written down
 
@@ -192,6 +198,8 @@ class Server(mixer.Server):
     calls_file = None       # the call names said for scenes and cameras (tools/calls.py)
     presenter = None        # the songs, the service and the screens (tools/presenter.py)
     presenter_error = None  # why there is no presenter, when there is none
+    station = None          # what every station shares (tools/station.py)
+    output_obs = None       # a connection to OBS that only asks whether it is streaming and recording
     pco_base = pco.BASE     # Planning Center's address; the tests use a stand-in
 
     def __init__(self, *args, **kwargs):
@@ -205,6 +213,9 @@ class Server(mixer.Server):
             return remote.Server.unpaired(self, address, wrong)
         return mixer.Server.unpaired(self, address, wrong)
 
+
+# Takes the Cameras page sends only in Live; see do_POST.
+LIVE_TAKES = ("/api/camera", "/api/scene", "/api/press", "/api/rundown")
 
 class Handler(mixer.Handler):
     """The Stage app's calls and the mixer's, on one port, each change written to the journal."""
@@ -257,6 +268,10 @@ class Handler(mixer.Handler):
             return self._frames() if self._paired() else None
         if path == "/api/calls":
             return self._calls_get() if self._paired() else None
+        if path == "/api/station":
+            if not self._paired():
+                return
+            return self._station_get() if self.server.station is not None else self._json(503, {"error": "The stations are not running."})
         if path in ("/api/health", "/api/actions"):
             if not self._paired():
                 return
@@ -318,6 +333,31 @@ class Handler(mixer.Handler):
             if entry["kind"] == "camera":
                 entry["shows"] = shows.get(entry["name"], "")
         return listed, callnames.check(listed), error
+
+    def _station_view(self):
+        """The Status station's view and the top bar's: tools/station.py, given what the spine knows."""
+        server = self.server
+        try:
+            run = server.rundown(server.sync()[0])
+        except Exception:
+            run = None   # the service order cannot be drawn: the stations still get the rest
+        made = server.presenter
+        try:
+            state = made.state() if made is not None else None
+        except Exception:
+            state = None
+        return server.station.view(current_health(server), run, state, server.presenter_error)
+
+    def _station_get(self):
+        return self._json(200, self._station_view())
+
+    def _station_change(self):
+        try:
+            asked = self._asked(4096)
+            self.server.station.change(asked)
+        except ValueError as error:
+            return self._json(400, {"error": str(error) if isinstance(error, station.StationError) else "That is not a station action."})
+        return self._json(200, self._station_view())
 
     def _calls_get(self):
         listed, problems, error = self._call_sheet()
@@ -643,6 +683,14 @@ class Handler(mixer.Handler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path in LIVE_TAKES and self.headers.get("X-Showtime-Mode") == "live":
+            # A take sent by a page that still thinks it is Live is refused once any station has gone
+            # back to Rehearsal. Calls without the header (keys, the phone, the Stage app) are unchanged.
+            station = self.server.station
+            if not self._paired():
+                return
+            if station is not None and station.mode != "live":
+                return self._json(409, {"error": "Rehearsal: takes are only logged.", "mode": station.mode})
         if path == "/api/presenter/preview":
             if not self._paired():
                 return
@@ -658,6 +706,12 @@ class Handler(mixer.Handler):
             return self._record("POST", handler)
         if path == "/api/scene":
             return self._record("POST", self._scene) if self._paired() else None
+        if path == "/api/station":
+            if not self._paired():
+                return
+            if self.server.station is None:
+                return self._json(503, {"error": "The stations are not running."})
+            return self._record("POST", self._station_change)
         if path == "/api/decide":
             return self._decide() if self._paired() else None
         if path == "/api/camera":
@@ -822,6 +876,7 @@ class Spine:
                       "mixer": view["capture"]}
             if follow["worshipOnAir"] and not follow["on"]:
                 problems.append(FOLLOW_OFF)
+        output = self._output() if obs["connected"] else None
         tools = {name: tool_found(name) for name in ("ffmpeg", "libreoffice", "swift")}
         if not tools["libreoffice"]:
             problems.append("LibreOffice is not installed, so PowerPoints cannot be imported.")
@@ -830,12 +885,26 @@ class Spine:
             "problems": problems,
             "obs": {"connected": obs["connected"], "reason": obs.get("reason"), "live": obs.get("live"), "studio": obs.get("studio")},
             "follow": follow,
+            "output": output,
             "show": {"title": show["profile"]["title"] if show else None, "error": show_error},
             "tools": tools,
             "app": {"version": server.version, "pid": os.getpid(), "upSeconds": int(time.time() - server.started)},
             "checkedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
         return server.health
+
+    def _output(self):
+        """Whether OBS is streaming and recording, and for how long. None when OBS does not say."""
+        asker = self.server.output_obs
+        if asker is None:
+            return None
+        try:
+            stream, record = asker.call("GetStreamStatus"), asker.call("GetRecordStatus")
+        except (remote.ObsDown, remote.ObsSaidNo):
+            return None
+        seconds = lambda answer: int((answer.get("outputDuration") or 0) / 1000)
+        return {"streaming": bool(stream.get("outputActive")), "streamSeconds": seconds(stream),
+                "recording": bool(record.get("outputActive")), "recordSeconds": seconds(record)}
 
     def _looks(self):
         while not self.stopping.is_set():
@@ -901,6 +970,8 @@ def main():
     lines[0] = "Streamer Kit" + (f" ({server.version})" if server.version else "")
     obs_port, password = remote.load_connection(args.connection_file)
     server.frames_obs = remote.Obs(obs_port, password, allowed=frozenset({"GetSourceScreenshot"}))
+    server.output_obs = remote.Obs(obs_port, password, allowed=frozenset({"GetStreamStatus", "GetRecordStatus"}))
+    server.station = station.Station(args.token_file.parent / "station.json")
     try:
         data = mixer.load(args.mixer_file)
         source = mixer.Feed(args.feed_file) if args.feed_file else mixer.Ffmpeg(data["mixer"]["device"])
@@ -936,6 +1007,7 @@ def main():
                 lines.append(f"  Presenter follows ProPresenter at {host}:{port}.")
     lines.append(f"  Each action is written to {args.journal_file}.")
     lines.append("  Service Panel spike: the app's address with panel.html in place of stage.html.")
+    lines.append("  Status station: the app's address with status.html in place of stage.html.")
     print("\n".join(lines) + "\n\nPress Control + C to stop.", flush=True)
 
     server.remote.obs.tell = remote.say

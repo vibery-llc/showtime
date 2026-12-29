@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks the presenter (tools/presenter.py and its calls in tools/spine.py): reading songs from
-SongSelect, ChordPro and plain text, the order and slides of a song, the service, taking and
+SongSelect, ChordPro, OpenLyrics, SongPro and plain text, the order and slides of a song, the service, taking and
 stepping slides across items, clearing, the MIDI cues that go out with a slide, MIDI in moving the
 slides, the screens' output key, and the calls through the spine. MIDI is a stand-in that writes
 down what it is asked to send. Every file it uses is in a temporary folder. Exits 1 on any failure.
@@ -9,6 +9,7 @@ Run: python3 tools/test_presenter.py
 """
 import http.client
 import json
+import random
 import sys
 import tempfile
 import threading
@@ -16,6 +17,7 @@ import time
 from pathlib import Path
 
 import presenter as P
+import songformats
 from midi import split_messages, matches, chosen_ports
 
 failures = []
@@ -472,6 +474,439 @@ def encodings(tmp):
         check(song["title"] == "Café" and "fidèle" in song["sections"][0]["text"], f"a {name} song file keeps its accents")
 
 
+OPENLYRICS = """<?xml version="1.0" encoding="UTF-8"?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9" createdIn="Test">
+  <properties>
+    <titles><title>Morning Light</title><title lang="es">Luz</title></titles>
+    <authors><author>A. Writer</author><author type="music">B. Composer</author></authors>
+    <copyright>2020 Example Music</copyright>
+    <ccliNo>1234567</ccliNo>
+    <key>G</key>
+    <verseOrder>v1 c v2 c b c</verseOrder>
+  </properties>
+  <lyrics>
+    <verse name="v1" xml:lang="en">
+      <lines><chord root="G"/>Morning comes <tag name="b">across</tag> the hills<br/>Every <chord root="C" structure="maj7"/>shadow flees</lines>
+      <lines><comment>softly</comment>Light is here</lines>
+    </verse>
+    <verse name="v1" xml:lang="es"><lines>La luz viene</lines></verse>
+    <verse name="c" xml:lang="en"><lines>Sing it <chord name="D/F#"/>out<br/>Sing it loud</lines></verse>
+    <verse name="v2" xml:lang="en"><lines>Second verse words</lines></verse>
+    <verse name="b" xml:lang="en"><lines>Bridge words</lines></verse>
+  </lyrics>
+</song>"""
+
+SONGPRO = """@title=Harbor Song
+@artist=C. Sailor
+@key=D
+!ccli=7654321
+
+# Verse 1
+[D]Out on the [A]water
+We [G]sail tonight
+
+> Whistle the melody here
+| [G] | [D] | [A] |
+
+# Chorus
+|-8--10--12-|
+[G]Harbor lights, [D]bring us home
+"""
+
+
+def song_formats(tmp):
+    made = P.Presenter(Path(tmp) / "formats", None)
+    song = made.songs[made.import_song("morning.xml", OPENLYRICS.encode("utf-8"))]
+    labels = [s["label"] for s in song["sections"]]
+    check(song["title"] == "Morning Light" and song["ccli"] == "1234567" and song.get("key") == "G",
+          "an OpenLyrics song keeps its title, CCLI number and key")
+    check(song["author"] == "A. Writer, B. Composer" and song["copyright"] == "2020 Example Music",
+          "an OpenLyrics song keeps its authors and copyright")
+    check(labels == ["Verse 1", "Chorus", "Verse 2", "Bridge"], f"OpenLyrics verse names become sections: {labels}")
+    first = song["sections"][0]["text"]
+    check("Morning comes across the hills\nEvery shadow flees" in first and "Light is here" in first and "softly" not in first,
+          "OpenLyrics lines keep their breaks and formatting words, and drop comments")
+    check("La luz" not in json.dumps(song), "an OpenLyrics translation into a second language is left out")
+    check("Cmaj7" in song["sections"][0].get("chart", "") and "D/F#" in song["sections"][1].get("chart", ""),
+          "OpenLyrics chords (0.8 names and 0.9 roots) go to the chord chart, not the words")
+    check("[" not in first, "no chord brackets are left in OpenLyrics words")
+    check([song["sections"][i]["label"] for i in P.resolve_order(song)] == ["Verse 1", "Chorus", "Verse 2", "Chorus", "Bridge", "Chorus"],
+          "the OpenLyrics verse order becomes the song's order")
+    check(refused(lambda: made.import_song("bad.xml", b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><song xmlns="http://openlyrics.info/namespace/2009/song"><lyrics/></song>'), "entities"),
+          "an OpenLyrics file that declares entities is refused")
+    check(refused(lambda: made.import_song("broken.xml", b'<song xmlns="http://openlyrics.info/namespace/2009/song"><lyrics>'), "well-formed"),
+          "a broken OpenLyrics file is refused with a reason")
+
+    def openlyrics(verses, root=""):
+        text = f'<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"{root}><properties><titles><title>T</title></titles></properties><lyrics>{verses}</lyrics></song>'
+        return [(s["label"], s["text"]) for s in made.songs[made.import_song("t.xml", text.encode("utf-8"))]["sections"]]
+
+    def verse(name, words, lang=""):
+        return f'<verse name="{name}"' + (f' xml:lang="{lang}"' if lang else "") + f"><lines>{words}</lines></verse>"
+
+    check(openlyrics(verse("v1", "\n      Alpha beta\n      gamma<br/>\n      delta\n    ")) == [("Verse 1", "Alpha beta gamma\ndelta")],
+          "line breaks in the OpenLyrics XML itself are spaces; only <br/> starts a new line")
+    english = [("Verse 1", "One"), ("Verse 2", "Two")]
+    check(openlyrics(verse("v1", "One") + verse("v1", "Eins", "de") + verse("v2", "Zwei", "de") + verse("v2", "Two")) == english,
+          "OpenLyrics verses with no language are the original, whichever order the translations come in")
+    check(openlyrics(verse("v1", "Eins", "de") + verse("v1", "One", "en") + verse("v2", "Two"), ' xml:lang="en"') == english,
+          "the OpenLyrics song's own language is kept when a translation comes first")
+    check(openlyrics(verse("v1", "Uno", "es") + verse("v1", "One", "en")) == [("Verse 1", "Uno")],
+          "with every OpenLyrics verse marked and no song language, the first verse's language is kept")
+
+    def imported(name, text):
+        song = made.songs[made.import_song(name, text.encode("utf-8"))]
+        return song, [(x["label"], x["text"], x.get("chart", x["text"])) for x in song["sections"]]
+
+    def openlyrics_song(lines, props="", name="v1"):
+        return ('<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles><title>T</title></titles>'
+                + props + f'</properties><lyrics><verse name="{name}"><lines>{lines}</lines></verse></lyrics></song>')
+
+    alone, got = imported("alone.xml", openlyrics_song('<chord root="D"/><br/>Words here<br/>Last line<br/><chord root="G"/><chord root="A"/>', "<verseOrder>v1</verseOrder>"))
+    check(got == [("Verse 1", "Words here\nLast line", "[D]Words here\nLast line[G][A]")],
+          f"an OpenLyrics chord on a line of its own stays with the words beside it: {got}")
+    again = P.check_song(P.finish(P.parse_song(P.song_text(alone))))
+    check(again["sections"] == alone["sections"], "that song reads back the same after the editor")
+    _, got = imported("alone.sng", "@title=T\n# Verse 1\n[D]\nWords here\n\n[A] [G]\nMore [x9]words\n# Intro\n[G] [D]\n")
+    check(got == [("Verse 1", "Words here\n\nMore words", "[D]Words here\n\n[A][G]More words")],
+          f"a SongPro chord on a line of its own stays with the words, and a part with no words is left out: {got}")
+    song, got = imported("copyright.xml", openlyrics_song("Words here", "<copyright>2026 Example Publishing\n    © Example Music</copyright><verseOrder>i v1</verseOrder>"))
+    check(song["copyright"] == "2026 Example Publishing © Example Music" and got[0][1] == "Words here",
+          "a copyright over several lines is one line, and the words are kept")
+    check(P.resolve_order(song) == [0], "an OpenLyrics order skips a part that has no words")
+    odd, got = imported("lookalike.xml", openlyrics_song("Chorus<br/>© sung line<br/>Key: G<br/>A"))
+    check(got == [("Verse 1", "Chorus\n© sung line\nKey: G\nA", "Chorus\n© sung line\nKey: G\nA")],
+          f"OpenLyrics words that look like headings, credits or chords are still words: {got}")
+    P.do_song_save(made, {"song": {"id": odd["id"], "text": made.song(odd["id"])["text"]}}, [])
+    check(made.songs[odd["id"]]["sections"] == odd["sections"], "and saving that song from the editor unchanged keeps every line")
+    slash = P.check_song(dict(odd, sections=[{"label": "Verse 1", "text": "\\\\Words\n[Chorus]\nccli song of ours\n(c) line\n  Bridge 2\nplain", "cue": None}]))
+    check(P.check_song(P.finish(P.parse_song(P.song_text(slash))))["sections"] == slash["sections"], "words with their own backslash or brackets come back the same too")
+    check("\\" not in made.song(alone["id"])["text"], "ordinary songs show no backslashes in the editor")
+    _, got = imported("twice.sng", "@title=T\n# Chorus\nOne\n# Chorus\nTwo\n# Chorus 1\nThree\n")
+    check([g[1] for g in got] == ["One", "Two", "Three"] and len({g[0] for g in got}) == 3, f"SongPro parts with the same name are numbered: {got}")
+
+    harbor = made.songs[made.import_song("harbor.sng", SONGPRO.encode("utf-8"))]
+    check(harbor["title"] == "Harbor Song" and harbor["author"] == "C. Sailor" and harbor.get("key") == "D" and harbor["ccli"] == "7654321",
+          "a SongPro song keeps its title, artist, key and CCLI number")
+    check([s["label"] for s in harbor["sections"]] == ["Verse 1", "Chorus"], "SongPro # headings become sections")
+    verse = harbor["sections"][0]["text"]
+    check(verse.startswith("Out on the water\nWe sail tonight") and "Whistle" not in verse and "|" not in verse,
+          "SongPro words keep their lines and drop comments, measures and tablature")
+    check(harbor["sections"][1]["text"].strip() == "Harbor lights, bring us home", "SongPro chords leave the words")
+    unnamed = made.songs[made.import_song("unnamed.txt", b"@artist=Someone\n# Verse\n[G]Words here\n")]
+    check(unnamed["title"] == "unnamed" and unnamed["author"] == "Someone", "a SongPro file with no title is named after its file")
+    check(refused(lambda: made.import_song("beamer.sng", b"#LangCount=1\n#Title=Old\n---\nVerse 1\nWords\n"), "SongBeamer"),
+          "a SongBeamer .sng file is refused and says so")
+    cho = made.songs[made.import_song("c.cho", b"{title: Chord Song}\n# a comment\n[G]Words of it\n")]
+    check(cho["title"] == "Chord Song", "a ChordPro file with # comments is still read as ChordPro")
+
+
+def editor_round_trip(tmp):
+    """Any words a song can hold come back from the editor's text exactly as they were."""
+    pieces = ["{c: softly}", "{title: X}", "{soc}", "{t:x}", " {comment: hi", "{eoc}", "{", "{x: y}", "sing {c: softly} now", "[Selah]", "[Verse 1]", "[Chorus] cue 1:60", "[G]", "[G] [D]",
+              "[G]Holy [D/F#]Lord", "[Amen] and [G]amen", "Chorus", "Verse 2:", "Ver\u017fe", "Br\u0131dge 1", "Blank", "A", "G  D  Em", "| G | D |", "A x2", "\u00a9 2020 Me", "(c) Me", "(C) Me",
+              "CCLI Song # 123", "CCLI License 5", "Note: reproduction", "For use solely with the SongSelect", "Title: no", "Order: V1 C", "Key: G", "Lines: 3", "Author# x", "\\", "\\Chorus",
+              "\\\\{c: x}", "# not a comment", "#", "@title=x", "> softly", "|--3--|", "*", "...", "\u266a", "two  spaces", "<lines>"]
+    around = ["", "", "", " ", "\t", "   ", "\u00a0", "\u3000", "\u200b", "\ufeff", "\x0b", "\x1f", "\x85", "\x02"]
+    pick, wrong, crashed = random.Random(56), [], []
+    for _ in range(4000):
+        def line():
+            kind = pick.random()
+            return pick.choice(around) if kind < 0.15 else pick.choice(around) + pick.choice(pieces) + pick.choice(["", "", " " + pick.choice(pieces)]) + pick.choice(around)
+        song = {"title": pick.choice(["T", *pieces]), "author": pick.choice(["", *pieces]), "copyright": pick.choice(["", *pieces]), "ccli": "", "order": "", "lines": pick.choice([0, -1, 2]),
+                "sections": [{"label": f"{kind} {n}", "text": "w" + pick.choice(["\n", "\r\n", "\n\n", "\u2028"]).join(line() for _ in range(pick.randint(1, 5)))}
+                             for n, kind in enumerate(pick.choices(["Verse", "Chorus", "Tag"], k=pick.randint(1, 3)), 1)]}
+        for section in song["sections"]:
+            section["text"] = section["text"][1:] if any(c.isalpha() for c in section["text"][1:]) else section["text"]
+        try:
+            before = P.check_song(song)
+            after = P.check_song(P.finish(P.parse_song(P.song_text(before))))
+        except Exception as error:
+            crashed.append(f"{type(error).__name__}: {error} from {song['sections']}")
+            continue
+        if before != after:
+            wrong.append((before, after))
+    check(not crashed, f"the editor reads back every song it is given: {len(crashed)} of 4000 failed, such as {crashed[:1]}")
+    check(not wrong, f"a song is the same after the editor: {len(wrong)} of 4000 changed, such as {[[s['text'] for s in x['sections']] + [x['title']] for x in (wrong or [((),) * 2])[0] if x]}")
+    pasted = P.parse_song("{title: T}\n{soc}\n[G]Hey {c: x} you\n{eoc}\n\\{c: softly}\n")
+    check(pasted["title"] == "T" and pasted["sections"][0]["label"] == "Chorus" and pasted["sections"][0]["text"] == "Hey {c: x} you\n{c: softly}",
+          f"real ChordPro pasted in the editor is still read, with an escaped line kept: {pasted}")
+    check(P.parse_song("Title: T\n\n[Verse 1]\nOne\n  {c: Verse 2}\nTwo\n")["sections"][1]["label"] == "Verse 2", "a directive typed under SHOWTIME's own headings still works")
+
+
+def format_rules(tmp):
+    """The rest of the OpenLyrics and SongPro rules: nothing sung is lost, repeated by mistake or put out of order."""
+    head = '<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"%s><properties><titles>%s</titles>%s</properties><lyrics>'
+
+    def xml(verses, order="", lang="", titles="<title>T</title>"):
+        order = f"<verseOrder>{order}</verseOrder>" if order else ""
+        song = P.check_song(songformats.read_openlyrics(head % (lang, titles, order) + verses + "</lyrics></song>"))
+        return song, [(s["label"], s["text"]) for s in song["sections"]]
+
+    def refused(verses):
+        began = time.process_time()
+        try:
+            xml(verses)
+            return ""
+        except (songformats.SongFormatError, P.PresenterError) as error:
+            return str(error) if time.process_time() - began < 2 else "slow"
+        except Exception as error:   # anything else is a crash
+            return type(error).__name__
+
+    _, got = xml('<verse name="v1"><lines repeat="2"><chord root="G"/>Holy<br/>Lord</lines><lines>Amen</lines></verse>')
+    check(got == [("Verse 1", "Holy\nLord\n\nHoly\nLord\n\nAmen")], f"lines marked repeat are written out: {got}")
+    for times in ("", "0", "1", "-2", "two"):
+        _, got = xml(f'<verse name="v1"><lines repeat="{times}">Holy</lines></verse>')
+        check(got == [("Verse 1", "Holy")], f"repeat {times!r} sings the lines once: {got}")
+    for times in ("21", "9" * 5000):
+        check("repeat" in refused(f'<verse name="v1"><lines repeat="{times}">Holy</lines></verse>'), f"a repeat of {times[:4]} is refused with a reason")
+    check("long" in refused("".join(f'<verse name="v1"><lines repeat="20">{"la " * 300}{n}</lines></verse>' for n in range(3000))), "repeats cannot make a song past the size limit")
+    song, got = xml('<verse name="v1a"><lines>One</lines></verse><verse name="v1b"><lines>Two</lines></verse><verse name="c"><lines>Hey</lines></verse>', "V1, c v1b")
+    check([song["sections"][i]["text"] for i in P.resolve_order(song)] == ["One", "Two", "Hey", "Two"], f"an order naming a verse sings all its parts: {song['order']}")
+    _, got = xml('<verse name="v1"><lines>One</lines></verse><verse name="v1"><lines>One</lines></verse><verse name="v1"><lines>More</lines></verse>')
+    check(got == [("Verse 1", "One\n\nMore")], f"a name used twice keeps the words of both: {got}")
+    _, got = xml('<verse name="v1" lang="en"><lines>One</lines></verse><verse name="v1" lang="es"><lines>Uno</lines></verse><verse name="v2" lang="es"><lines>Dos</lines></verse>', lang=' xml:lang="en"')
+    check(got == [("Verse 1", "One"), ("Verse 2", "Dos")], f"a verse only in another language is sung in it: {got}")
+    song, got = xml('<verse name="v1" lang="he" translit="en"><lines>Shalom</lines></verse><verse name="v1" lang="he"><lines>\u05e9\u05dc\u05d5\u05dd</lines></verse>', lang=' xml:lang="he"',
+                    titles='<title lang="en">Peace</title><title lang="he" translit="en">Shalom</title><title lang="he">\u05e9\u05dc\u05d5\u05dd</title>')
+    check(got == [("Verse 1", "\u05e9\u05dc\u05d5\u05dd")] and song["title"] == "\u05e9\u05dc\u05d5\u05dd", f"a spelling-out in other letters gives way to the words: {song['title']} {got}")
+    _, got = xml('<verse><lines>One</lines></verse><verse name="v1"><lines>Two</lines></verse><verse><lines>Three</lines></verse>')
+    check([text for _, text in got] == ["One", "Two", "Three"], f"verses with no name keep their words: {got}")
+    _, got = xml('<verse name="v1"><lines><line>One</line><line>Two <chord name="G"/>words</line></lines><lines><line>Three</line></lines></verse>')
+    check(got == [("Verse 1", "One\nTwo words\n\nThree")], f"the older <line> starts a new line: {got}")
+    _, got = xml('<verse name="v1">Loose<lines>One<!-- note --> more<comment>softly</comment><tag name="b"> bold</tag></lines>after</verse>')
+    check(got == [("Verse 1", "Loose\n\nOne more bold\n\nafter")], f"words outside <lines>, comments and tags: {got}")
+    song, got = xml('<instrument name="i"><lines><beat><chord root="G"/></beat></lines></instrument><verse name="v1"><lines part="men" break="optional">One</lines></verse>', "i v1")
+    check(got == [("Verse 1", "One")] and song["order"] == "Verse 1", f"an instrument part has nothing to sing: {got} {song['order']}")
+    for structure, chord in (("power", "G5"), ("halfdim7", "Gm7b5"), ("minmaj7", "Gmmaj7"), ("aug7", "Gaug7"), ("maj6", "G6"), ("dom9b", "G7b9"), ("min11", "Gm"), ("m3-5-m7", "Gm"), ("3-5", "G")):
+        song, _ = xml(f'<verse name="v1"><lines><chord root="G" structure="{structure}">One</chord></lines></verse>')
+        check(song["sections"][0].get("chart") == f"[{chord}]One", f"structure {structure}: {song['sections'][0].get('chart')}")
+
+    def pro(text):
+        try:
+            song = P.check_song(songformats.read_songpro(text))
+        except (songformats.SongFormatError, P.PresenterError) as error:
+            return [], [str(error)]
+        return [(s["label"], s["text"]) for s in song["sections"]], [song["sections"][i]["text"] for i in P.resolve_order(song)]
+    got, sung = pro("@title=T\n@stray\n# Verse\nOne\nE|--0--|\n|-3-|\n B|---|\n| [G] [D] |\n> softly\n# Chorus\nHey\n# Verse\nTwo\n# chorus\n# Outro\n| [G] |\n")
+    check(got == [("Verse", "One"), ("Chorus", "Hey"), ("Verse 2", "Two")], f"SongPro tablature, measures and notes are not sung: {got}")
+    check(sung == ["One", "Hey", "Two", "Hey"], f"a SongPro heading alone sings that section again: {sung}")
+    check(pro("@title=T\n# Chorus\n# Verse\nOne\n")[1] == ["One"], "a heading with no words anywhere adds nothing")
+
+    def v(name, words, more=""):
+        return f'<verse name="{name}"{more}><lines>{words}</lines></verse>'
+
+    def sings(verses, order="", lang="", **more):
+        try:
+            song, _ = xml(verses, order, lang, **more)
+        except Exception as error:
+            return type(error).__name__, str(error)[:80]
+        return [song["sections"][i]["text"] for i in P.resolve_order(song)]
+    de = ' lang="de"'
+    en, es, english = ' lang="en"', ' lang="es"', ' xml:lang="en"'
+    for what, got, want in (
+            ("a translation in a song that states no language is left out", sings(v("v1", "Graca") + v("c", "Santo") + v("v1", "Grace", en) + v("c", "Holy", en), "v1 c v1"), ["Graca", "Santo", "Graca"]),
+            ("a chorus written out twice is sung once each time", sings(v("v1", "One") + v("c", '<chord root="G"/>Hey, you') + v("v2", "Two") + v("c", "Hey you"), "v1 c v2 c"), ["One", "Hey, you", "Two", "Hey, you"]),
+            ("a translation split into parts is left out", sings(v("v1", "One<br/>Two", en) + v("v1a", "Uno", es) + v("v1b", "Dos", es), lang=english), ["One\nTwo"]),
+            ("a translation in one part does not replace the parts", sings(v("v1a", "One", en) + v("v1b", "Two", en) + v("v1", "Uno dos", es), "v1", english), ["One", "Two"]),
+            ("a translated chorus with no number is left out", sings(v("c1", "Hey", en) + v("c", "Oye", es), lang=english), ["Hey"]),
+            ("an intro in the order is not the interlude", sings('<instrument name="i"><lines><beat><chord root="G"/></beat></lines></instrument>' + v("v1", "One") + v("in", "Between"), "i v1 in v1"), ["One", "Between", "One"]),
+            ("c in the order sings c1", sings(v("v1", "One") + v("c1", "Hey") + v("v2", "Two"), "v1 c v2 c"), ["One", "Hey", "Two", "Hey"]),
+            ("c1 in the order sings c", sings(v("v1", "One") + v("c", "Hey"), "v1 c1"), ["One", "Hey"]),
+            ("a region of the song's language is that language", sings(v("v1", "Eins", ' lang="de"') + v("v1", "One", en), lang=' xml:lang="en-US"'), ["One"]),
+            ("two regions of it are not both sung", sings(v("v1", "Color", ' lang="en-US"') + v("v1", "Colour", ' lang="en-GB"'), lang=english), ["Color"]),
+            ("line elements with breaks between them", sings('<verse name="v1"><lines><line>One</line><br/><line>Two</line>loose<line>Three</line></lines></verse>'), ["One\nTwo\nloose\nThree"]),
+            ("a verse with no lines element", sings('<verse name="v1">Amazing <chord root="G"/>grace<br/>how <tag name="b">sweet</tag> the sound</verse>'), ["Amazing grace\nhow sweet the sound"]),
+            ("one verse with no language, first in German", sings(v("v1", "Eins", de) + v("v1", "One", en) + v("v2", "Zwei", de) + v("v2", "Two", en) + v("b", "Halleluja"), "v1 v2 b"), ["One", "Two", "Halleluja"]),
+            ("one verse with no language, mixed", sings(v("v1", "One", en) + v("v1", "Eins", de) + v("v2", "Zwei", de) + v("v2", "Two", en) + v("b", "Halleluja")), ["One", "Two", "Halleluja"]),
+            ("verses with a language and no name", sings('<verse lang="en"><lines>One</lines></verse><verse lang="en"><lines>Two</lines></verse>' + v("c", "Hey")), ["One", "Two", "Hey"]),
+            ("a translation in a song that states the wrong language is left out", sings(v("v1", "Graca") + v("c", "Santo") + v("v1", "Grace", en) + v("c", "Holy", en), "v1 c v1", english), ["Graca", "Santo", "Graca"]),
+            ("a chord-only chorus beside c1", sings(v("v1", "One") + v("c", '<chord root="G"/>') + v("c1", "Hey"), "v1 c"), ["One", "Hey"]),
+            ("a verse of only chords gives way to one with words", sings(v("v1", '<chord root="G"/>', en) + v("v1", "Uno", es), lang=english), ["Uno"]),
+            ("a verse with no words gives way to one with words", sings(v("v1", "", en) + v("v1", "Uno", es), lang=english), ["Uno"]),
+            ("a verse of symbols", sings(v("v1", "One") + v("b", "\u266a \u2026"), "v1 b"), ["One", "\u266a \u2026"]),
+            ("verses that differ in a vowel sign", sings(v("v1", "\u0939\u093f") + v("v1", "\u0939\u0940")), ["\u0939\u093f\n\n\u0939\u0940"]),
+            ("a very long verse number", sings(v("v" + "1" * 5000, "One")), ["One"])):
+        check(got == want, f"{what}: {got}")
+    song, _ = xml(v("v1", "One"), titles='<title lang="cs">Deset tisic</title><title lang="en">Ten thousand</title></titles><authors><author type="words">John Newton</author>'
+                  '<author type="music">John Newton</author><author type="translation" lang="cs">Jan Novak</author></authors><titles><title lang="de">x</title>')
+    check((song["title"], song["author"]) == ("Deset tisic", "John Newton"), f"title and authors: {song['title']}, {song['author']}")
+    check("deep" in refused('<verse name="v1"><lines>' + "<tag>" * 2000 + "One" + "</tag>" * 2000 + "</lines></verse>"), "elements nested thousands deep are refused with a reason")
+    check(refused('<verse name="v1"><lines repeat="20">' + "<br/>" * 200000 + "x</lines></verse>") == "", "a run of blank lines is one blank line")
+    check("sections" in refused("<verse/>" * 1000000), "a million verses are refused quickly")
+
+    for order, verses in (("b " * 200000, "".join(v(f"v{n}", f"w{n}") for n in range(1, 60))), ("b " * 3000, v("c", "x") + "".join(v(f"v{n}", "[H7]") for n in range(4900)))):
+        began = time.process_time()
+        song, _ = xml(verses, order)
+        check(time.process_time() - began < 1.5, f"a long order is read quickly: {time.process_time() - began:.1f} s")
+    got, sung = pro("@title=T\n# Chorus\nHey\n# Chorus\n[G] [D]\n# Verse\nOne\n# Chorus:\n")
+    check(sung == ["Hey", "One", "Hey"], f"a heading alone after a chord-only one: {sung}")
+    got, sung = pro("@title=T\n# Verse 1\nOne\n# Verse 1\n| [G] [D] |\n# Verse 2\nTwo\n")
+    check(sung == ["One", "Two"], f"a heading over measures is not sung again: {sung}")
+    for heading in ("Foo : :", "Chorus with every single voice nowx abc"):
+        got, sung = pro(f"@title=T\n# {heading}\nOne\n# {heading}\nTwo\n# {heading}\n")
+        check(sung == ["One", "Two", "Two"], f"an odd heading that comes back imports: {sung}")
+    got, _ = pro("@title=T\n# Verse\nOne\ne|0--2--|\nB |--3--|\nE:|--1--|\nD|x-----|\n")
+    check(got == [("Verse", "One")], f"tablature in its usual forms is not sung: {got}")
+    for name, text in (("attribute", "@title=x" + " " * 24000 + "y\nOne"), ("blank lines", "\n" * 36000 + "a"), ("brackets", "# V\n" + "[Hello]\n" * 500000)):
+        began = time.process_time()
+        try:
+            songformats.looks_like_songpro(text) and songformats.read_songpro(text)
+        except songformats.SongFormatError:
+            pass
+        check(time.process_time() - began < 1, f"a long SongPro file is read or refused quickly: {name}")
+
+
+def bracketed_words(tmp):
+    """Words sung in square brackets stay words in every format. Chords still become chords, and
+    marks that look like a chord SHOWTIME can't use are left out without leaving a blank line."""
+    made = P.Presenter(Path(tmp) / "brackets", None)
+    xml = ('<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles><title>T</title></titles>'
+           '</properties><lyrics><verse name="v1"><lines>%s</lines></verse></lyrics></song>')
+    forms = {"OpenLyrics": ("t.xml", lambda lines: xml % "<br/>".join(lines)),
+             "SongPro": ("t.sng", lambda lines: "@title=T\n# Verse 1\n" + "\n".join(lines) + "\n"),
+             "ChordPro": ("t.cho", lambda lines: "{title: T}\n{sov: Verse 1}\n" + "\n".join(lines) + "\n{eov}\n")}
+    cases = [
+        ("a bracketed word on its own line is sung", ["One", "[Selah]", "Two"], "One\n[Selah]\nTwo"),
+        ("a bracketed word at the start is sung", ["[Selah]", "Two"], "[Selah]\nTwo"),
+        ("bracketed words inside a line are sung", ["Sing [Selah] now [oh yeah]"], "Sing [Selah] now [oh yeah]"),
+        ("a longer bracketed line is sung", ["One", "[Repeat it once more]", "Two"], "One\n[Repeat it once more]\nTwo"),
+        ("bracketed words beside chords are sung", ["[G]One [Amen] [D]two"], "One [Amen] two"),
+        ("a line of chords leaves no words and no gap", ["One", "[G] [D/F#]", "Two"], "One\nTwo"),
+        ("a chord line before a bracketed word keeps both", ["One", "[G]", "[Selah]", "Two"], "One\n[Selah]\nTwo"),
+        ("marks that are not sung leave no gap", ["One", "[N.C.]", "[x2]", "[|]", "[H7]", "[G - D]", "Two [E\u266d]now"], "One\nTwo now"),
+    ]
+    for form, (name, write) in forms.items():
+        for what, lines, words in cases:
+            song = made.songs[made.import_song(name, write(lines).encode("utf-8"))]
+            got = [s["text"] for s in song["sections"]]
+            check(got == [words] and len(P.song_slides(song, 0)) == 1, f"{form}: {what}: {got}")
+            again = P.check_song(P.finish(P.parse_song(P.song_text(song))))
+            check(again["sections"] == [{k: v for k, v in s.items()} for s in song["sections"]], f"{form}: {what}, and the editor keeps it")
+    charts = [made.songs[made.import_song(name, write(["One", "[G] [D/F#]", "Two"]).encode("utf-8"))]["sections"][0].get("chart")
+              for name, write in forms.values()]
+    check(charts == ["One\n[G][D/F#]Two"] * 3, f"a line of chords goes to the next line's chart in every format: {charts}")
+    odd = made.songs[made.import_song("odd.xml", (xml % 'One<br/><chord name="Zz"/><br/><chord root="H"/>Two').encode("utf-8"))]
+    check([s["text"] for s in odd["sections"]] == ["One\nTwo"], "an OpenLyrics chord SHOWTIME can't read never turns into words")
+    named = made.songs[made.import_song("n.cho", b"{title: T}\n[Verse 1 (soft)]\nOne\n[Chorus]\nTwo\n")]
+    check([(s["label"], s["text"]) for s in named["sections"]] == [("Verse 1 (soft)", "One"), ("Chorus", "Two")],
+          "a ChordPro line that names a section in brackets is still its heading")
+    # In SongPro and ChordPro brackets hold chords, so every way of writing one is kept off the screens.
+    marks = ["CMaj7", "Cma7", "Ami7", "am", "D/f#", "Es", "C\u25b37", "Em7 (add9)", "Do", "Rem", "Sol", "IV", "vi", "b7",
+             "n.c.", "No chord", "X2", "2X", "(x2)", "Repeat 2x", "*Rit.",
+             "Repeat", "D.C. al Fine", "D.S.", "Capo 2", "2nd time only", "I V vi IV", "Em7 A D/F#",
+             "N/C", "(N.C.)", "N.C. x2", "G N.C.", "G x2", "G D (x2)", "G (hold)", "4 bars", "G.", "G...", "G!", "G~", "G->D", "G\u2192D",
+             "C major", "A minor", "Bflat", "F sharp", "R\u00e9b", "D\u00f3", "B\u266e", "Capo: 2", "Key: G", "Key change to G", "Key of G, capo 2",
+             "Break", "Guitar Break", "Musical Break", "Breakdown", "Riff", "Build", "Middle 8", "Pre", "Ch", "Ad lib", "Rit.", "Hold", "Stop",
+             "Do Sol", "Lam Fa", "Sol x2", "am em", "g d", "riff in G", "End on G", "G 2 beats", "Let ring", "Drums only", "Last time", "Segno", "Written by John Smith", "CCLI Song 1234", "Copyright notice"]
+    song = made.songs[made.import_song("t.xml", (xml % "[Hmm] [Hm] [Sol] [I Am] one<br/>two").encode("utf-8"))]
+    check(song["sections"][0]["text"] == "[Hmm] [Hm] [Sol] [I Am] one\ntwo", f"OpenLyrics: brackets are words, its chords are tags: {song['sections']}")
+    for form in ("SongPro", "ChordPro"):
+        name, write = forms[form]
+        shown = [m for m in marks if [s["text"] for s in made.songs[made.import_song(name, write([f"[{m}]Amazing grace", "how sweet"]).encode("utf-8"))]["sections"]]
+                 != ["Amazing grace\nhow sweet"]]
+        check(not shown, f"{form}: other ways to write a chord never reach the words: {shown}")
+        kept = [w for w in ["Selah", "Amen", "Hmm", "His", "Dad", "Oh", "Hey", "No", "Come", "all ye", "He is", "I am", "I Am", "I do", "la la la", "Oh oh oh", "Do re mi", "Selah x2", "I hold", "Hold me", "Break my heart", "chorus of angels", "Hook and line", "All the time",
+                                  "Every knee will bow and sing the chorus"]
+                if made.songs[made.import_song(name, write([f"One [{w}]", "two"]).encode("utf-8"))]["sections"][0]["text"] != f"One [{w}]\ntwo"]
+        check(not kept, f"{form}: short bracketed words are still words: {kept}")
+    cho = lambda text: [(s["label"], s["text"].strip(), s.get("chart")) for s in made.songs[made.import_song("c.cho", ("{title: T}\n" + text).encode())]["sections"]]
+    got = cho("[Verse 1]\nOne\n\n[Chorus 1]\nHey\n\n[Verse 2]\nTwo\n\n[Chorus 1]\nHey\n")
+    check([w for _, w, _ in got] == ["One", "Hey", "Two", "Hey"], f"a ChordPro heading that comes back does not stop the import: {got}")
+    got = cho("[Chorus (all the voices together, and louder)]\nHey\n" * 3)
+    check([w for _, w, _ in got] == ["Hey"] * 3, f"a long heading that comes back does not stop the import: {got}")
+    got = cho("[Verse 1]\nEm C\n[G] [D]\n\n[Chorus]\nHey\n")
+    check([w for _, w, _ in got][-1] == "Hey" and "Em" not in "".join(w for _, w, _ in got), f"a row of plain chords before bracketed ones is not shown: {got}")
+    got = cho("{c: Verse 1}\nEm             D\nHoly, holy is Your name\nG        D        Em       C\nYahweh\n[G] [D]\n\n{c: Chorus}\nHey\n")
+    check(got[0][1] == "Holy, holy is Your name\nYahweh" and got[0][2].endswith("[Em][C][G][D]"), f"bracketed chords after a row that is wider than its words: {got}")
+    got = cho("[Verse 1]\nG        D        Em\n[C] [D]\nYahweh\n")
+    check(got[0][1] == "Yahweh", f"bracketed chords between such a row and its words: {got}")
+    got = cho("One\nwords\n\n[Refrain]\nHey\nhey\n\nTwo\nwords\n\nThree\nwords\n")
+    check([(l, w) for l, w, _ in got] == [("Verse 1", "One\nwords"), ("Refrain", "Hey\nhey"), ("Verse 2", "Two\nwords"), ("Verse 3", "Three\nwords")],
+          f"only the refrain is named: {got}")
+    got = cho("[Intro] [G] [D]\n\nOne\n\n[Chorus]\nHey\n\nTwo\n\n[Chorus]\nHey\n")
+    check([(l, w) for l, w, _ in got] == [("Verse 1", "One"), ("Chorus 1", "Hey"), ("Verse 2", "Two"), ("Chorus 2", "Hey")],
+          f"an intro and a chorus are named: {got}")
+    got = cho("[Verse 1]\nOne\n[Join the chorus]\n[My refrain]\nthe [angel chorus] sings\n")
+    check(got[0][1] == "One\n[Join the chorus]\n[My refrain]\nthe [angel chorus] sings", f"phrases with a section word are sung: {got}")
+    for heading in ("Pre Chorus", "PreChorus", "Repeat Chorus", "Musical Interlude", "Guitar Solo 1", "Final Chorus x2", "Verse 2 - Women only",
+                    "Chorus 1 (All voices together)", "Repeat Verse 1 and Chorus",
+                    "Chorus 1 (All voices together, then women only please)", "Verse 1a", "Bridge 1a", "Chorus A",
+                    "Verse One", "Verse I", "Bridge II", "Vs 1", "PC", "Down Chorus", "Verse 2 Women", "Acapella Chorus", "Verse 1 | Leader",
+                    "Verse 1 = Men", "Chorus w/ band", "Verso 1", "Estrofa 2", "Coro", "Puente", "Final", "Refr\u00e3o", "Ponte", "Strophe 1",
+                    "Br\u00fccke", "Schluss", "Couplet 1", "Pont", "Refrein", "Brug", "Vers 2", "Refr\u00e4ng", "Brygga", "Fin"):
+        got = cho(f"[Verse 1]\nOne\n\n[{heading}]\nTwo\n")
+        check([w for _, w, _ in got] == ["One", "Two"] and got[1][0] != "Verse", f"[{heading}] heads a ChordPro section and is not sung: {got}")
+    got = cho("[Intro] [G] [D]\n\n[Verse 1]\nOne\n")
+    check([(l, w) for l, w, _ in got] == [("Intro", ""), ("Verse 1", "One")] and got[0][2] == "[G] [D]", f"a heading and its chords on one line: {got}")
+    got = cho("[Verse 1] [G]Amazing [D]grace\nhow sweet\n")
+    check([(l, w) for l, w, _ in got] == [("Verse 1", "Amazing grace\nhow sweet")], f"a heading and words on one line: {got}")
+    got = cho("[Verse 1]\nOne\n[G] [D]\n[Selah]\n[Em]\n\nTwo\n")
+    check([(l, w) for l, w, _ in got] == [("Verse 1", "One\n[Selah]\n\nTwo")] and got[0][2] == "One\n[G][D][Selah][Em]\n\nTwo",
+          f"chord lines around a bracketed word: {got}")
+    got = cho("[Verse 1]\n[G]\n[D]\n\nOne\n\n[Em] [C]\n\nTwo\n\n[A] [B]\n")
+    check([(l, w) for l, w, _ in got] == [("Verse 1", "One\n\nTwo")] and got[0][2] == "[G][D]One\n\n[Em][C]Two[A][B]", f"chords between stanzas add no empty slide: {got}")
+    got = cho("{sov: Verse 1}\n[G]\n\\[Selah]\nTwo\n{eov}\n")
+    check(got[0][1] == "[Selah]\nTwo", f"a chord line before a line with a backslash: {got}")
+    for heading in ("[Intro] [G] [D]", "[Instrumental]"):
+        song = made.songs[made.import_song("c.cho", ("{title: T}\n" + heading + "\n\nAmazing\n\nPraise him\n\nTwas grace\n\nPraise him\n").encode())]
+        check([s["label"] for s in song["sections"]] == ["Verse 1", "Chorus", "Verse 2"] and song["order"], f"{heading} leaves the verses and chorus to be found: {song}")
+    song = made.songs[made.import_song("c.cho", (
+        "{title: T}\n{artist: X}\n\nIntro\n[G] [C] [D]\n\nVerse 1\n[G]Amazing [C]grace\nhow [D]sweet\n[G] [D]\nChorus:\n[C]My chains\n\n[D]\n\n"
+        "Instrumental\n[G] [C] [D]\n\nVerse 2\n[G]Twas grace\n\n[G] [C]\n\n\u00a9 2006 Some Publishing\nCCLI Song # 4768151\n").encode("utf-8"))]
+    got = [(s["label"], s["text"].strip(), s.get("chart")) for s in song["sections"]]
+    check(got == [("Intro", "", "[G] [C] [D]"), ("Verse 1", "Amazing grace\nhow sweet", "[G]Amazing [C]grace\nhow [D]sweet[G][D]"),
+                  ("Chorus", "My chains", "[C]My chains[D]"), ("Instrumental", "", "[G] [C] [D]"), ("Verse 2", "Twas grace", "[G]Twas grace[G][C]")]
+          and song["ccli"] == "4768151" and song["copyright"] == "2006 Some Publishing", f"chord lines beside plain headings and credits: {song}")
+    got = cho("[Verse 1]\nG    D\nAmazing grace\n[G] [D]\nEm   C\nhow sweet\n")
+    check([w for _, w, _ in got] == ["Amazing grace\nhow sweet"], f"bracketed chords before a row of plain ones: {got}")
+    song = made.songs[made.import_song("c.cho", b"{title: T}\nOne\nwords\n\nPraise him\n\n[Em] [C]\n\nTwo\nwords\n\n[G] [D]\n\nPraise him\n")]
+    check([s["label"] for s in song["sections"]] == ["Verse 1", "Chorus", "Verse 2"], f"an interlude before a chorus does not hide that it comes back: {song['sections']}")
+    for what, body, charts, order in (
+            ("chords the stanzas are written with", "[G]Same words\n\n[D]Same words", ["[G]Same words", "[D]Same words"], ""),
+            ("chords on a line of their own in the stanza", "[G]\nSame words\n\n[D]\nSame words", ["[G]Same words", "[D]Same words"], ""),
+            ("chords under the stanza", "Same words\n[G]\n\nSame words\n[D]", ["Same words[G]", "Same words[D]"], ""),
+            ("the same chords", "[G]Same words\n\nOne\n\n[G]Same words", ["[G]Same words", "One"], "C V1 C"),
+            ("an interlude between them", "[G]Same words\n\n[Em] [C]\n\n[G]Same words\n\n[A] [B]", ["[G]Same words"], "C C")):
+        song = made.songs[made.import_song("c.cho", ("{title: T}\n" + body + "\n").encode())]
+        check([s.get("chart", s["text"]).replace("\x02", "!") for s in song["sections"]] == charts and song["order"] == order,
+              f"stanzas are the same by their words and their own chords ({what}): {[s.get('chart', s['text']) for s in song['sections']]} {song['order']}")
+    for what, text, want in (
+            ("an author", "{title: T}\nAuthor: John Newton\n\n[G] [D]\n{tempo: 70}\nAmazing grace", ("T", "John Newton", "", "[G][D]Amazing grace")),
+            ("a title", "{key: G}\nTitle: Song\n[G] [D]\n\nAmazing grace", ("Song", "", "", "[G][D]Amazing grace")),
+            ("a copyright", "{title: T}\nCopyright: 1998 X\n\n[G] [D]\n{tempo: 70}\nAmazing", ("T", "", "1998 X", "[G][D]Amazing")),
+            ("credits at the end", "{title: T}\nAmazing grace\n[A] [B]\nCCLI Song # 123\n[G]\n\nJohn Newton\n\n[G] [D]", ("T", "John Newton", "", "Amazing grace[A][B]")),
+            ("credits before a directive", "{title: T}\nAmazing grace\nCCLI Song # 123\n{eoc}\n[G] [D]\nJohn Newton", ("T", "John Newton", "", None)),
+            ("words like a credit", "{title: T}\nOne\nAuthor: of life\n[G] [D]", ("T", "", "", "One\nAuthor: of life[G][D]"))):
+        song = made.songs[made.import_song("c.cho", text.encode())]
+        got = (song["title"], song["author"], song["copyright"], song["sections"][0].get("chart"))
+        check(got == want and len(song["sections"]) == 1, f"chords beside {what} do not join it: {got}")
+    song = made.songs[made.import_song("c.cho", b"{title: T}\n[G]\n[D]\n{tempo: 70}\nOther\n\nOther")]
+    check([s["label"] for s in song["sections"]] == ["Chorus"] and song["order"] == "C C", f"chords above a tempo are not a stanza: {song['sections']}")
+    began = time.process_time()
+    try:
+        P.parse_song("{title: T}\n" + "Title: x\n" * 100000)
+    except P.PresenterError:
+        pass
+    check(time.process_time() - began < 3, "a file of nothing but titles is read quickly")
+    began = time.process_time()
+    P.sung_line("[Verse" + " " * 5000 + "y]", True)
+    check(time.process_time() - began < 0.5, "a bracket full of spaces is read quickly")
+    for name, text in (("c.cho", "{title: T}\n" + "[Chorus 1]\nx\n" * 14000), ("c.sng", "@title=T\n" + "# Verse\nx\n" * 6000),
+                       ("c.xml", xml.replace('<verse name="v1"><lines>%s</lines></verse>', "".join(f'<verse name="v{n}"><lines>x</lines></verse>' for n in range(6000))))):
+        began = time.process_time()
+        try:
+            made.import_song(name, text.encode())
+            check(False, f"{name}: a song with too many sections is refused")
+        except P.PresenterError as error:
+            check("up to 60 sections" in str(error) and time.process_time() - began < 2, f"{name}: a song with too many sections is refused quickly: {error}")
+    got = cho("{c: Intro}\n[G] [D] [C]\n\n{sov: Verse 1}\nOne\n{eov}\n")
+    check(got[0] == ("Intro", "", "[G] [D] [C]") and got[1][1] == "One", f"a ChordPro part that is only chords keeps them: {got}")
+
+    plain = made.songs[made.import_song("p.txt", b"Title: T\n\n[Verse 1]\nSing [Selah] now\n\\[Selah]\nTwo\n")]
+    check([s["text"] for s in plain["sections"]] == ["Sing [Selah] now\n[Selah]\nTwo"], "plain text keeps bracketed words too")
+
+
 def midi_ports():
     ports = [(1, "Tracks Backup"), (2, "Tracks"), (3, "Network lightkey")]
     check(chosen_ports("Tracks", ports) == [(2, "Tracks")], "an exact port name picks only that port, not one whose name holds it")
@@ -924,6 +1359,10 @@ def main():
         long_songs(tmp)
         midi_ports()
         encodings(tmp)
+        song_formats(tmp)
+        bracketed_words(tmp)
+        format_rules(tmp)
+        editor_round_trip(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         slide_cues(tmp)
     with tempfile.TemporaryDirectory() as tmp:
