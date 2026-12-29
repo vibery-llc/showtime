@@ -22,6 +22,7 @@ import secrets
 import tempfile
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 LIBRARY_MOST = 3000          # songs in the library
@@ -52,7 +53,6 @@ HEADING = re.compile(r"^\s*\[([^\]\n]{1,40})\](?:\s+cue\s+(?:(\d{1,2})\s*[:/]\s*
 LABEL_LINE = re.compile(r"^\s*(" + "|".join(re.escape(k) for k in KINDS) + r")(?:\s*(\d{1,2}))?\s*:?\s*$", re.I)
 META = re.compile(r"^\s*(title|key|author|authors|ccli|ccli song|copyright|order|lines)\s*[:#]\s*(.*)$", re.I)
 CHORD = re.compile(r"^[A-G](?:#|b)?(?:maj|min|m|M|dim|aug|sus|add)?\d*(?:sus\d*|add\d*|maj\d*|b\d+|#\d+)*(?:/[A-G](?:#|b)?)?$")
-CHORDPRO_CHORD = re.compile(r"\[[^\]\n]{1,12}\]")
 
 DEFAULT_SETTINGS = {
     "linesPerSlide": 2,
@@ -117,7 +117,7 @@ def tidy_label(label):
     label = re.sub(r"\s+", " ", label.strip().rstrip(":")).strip()
     match = LABEL_LINE.match(label)
     if match:
-        kind = next(k for k in KINDS if k.lower() == match.group(1).lower())
+        kind = next(k for k in KINDS if re.fullmatch(re.escape(k), match.group(1), re.I))
         return kind + (" " + str(int(match.group(2))) if match.group(2) else "")
     return label[:40]
 
@@ -125,6 +125,34 @@ def tidy_label(label):
 def chord_line(line):
     tokens = line.split()
     return bool(tokens) and all(CHORD.match(token.strip("()|")) or token in ("|", "-", "/", "x2", "x3", "x4") for token in tokens)
+
+
+FOOTERS = ("ccli song", "ccli license", "for use solely with the songselect", "note: reproduction")
+NOTICES = ("©", "(c)", "(C)")
+
+
+def footer_line(stripped):
+    return stripped.lower().startswith(FOOTERS) or stripped.startswith(NOTICES)
+
+
+def own_line(line):
+    """A heading, a credit or a row of chords, which chords from the lines around it must not join."""
+    return bool(HEADING.match(line) or LABEL_LINE.match(line) or footer_line(line.strip()) or chord_line(line))
+
+
+def tidy_words(text):
+    """Words with nothing the editor's text would lose: other line ends, and spaces after a line."""
+    text = re.sub("\r\n|\r|\u2028", "\n", text)
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
+
+
+def literal(line):
+    """A line of a section as song_text writes it. Words that parse_song would take for a heading, a
+    chord line, a notice or a ChordPro directive ("Chorus", "A", "© ...", "{c: softly}") get a backslash
+    in front, which it takes off."""
+    stripped = line.strip()
+    special = stripped.startswith(("\\", "{")) or HEADING.match(stripped) or LABEL_LINE.match(stripped) or chord_line(stripped) or footer_line(stripped)
+    return "\\" + line if stripped and special else line
 
 
 def cue_from(channel, note, velocity=None):
@@ -156,6 +184,96 @@ def cue_text(cue):
 MUSIC_KEY = re.compile(r"[A-G][b#]?m?")
 INLINE = re.compile(r"\[([A-G][#b]?(?:maj|min|dim|aug|sus|add|omit|no|alt|[mM0-9#b+°()/-])*(?:/[A-G][#b]?)?)\]")
 
+# Marks in brackets that are music but not a chord SHOWTIME can use: a German H or a chord in other
+# signs, a Nashville number, "N.C.", "x2".
+MARK = re.compile(r"(?!Hmm?$)[A-H1-7](?:maj|min|dim|aug|sus|add|omit|no|alt|dom|[mM0-9#b\u266d\u266f+\u00b0\u00f8\u00d8\u0394\u2206*(),/-]|/[A-H])*|N\.?C\.?|x ?\d+|\d+ ?x")
+
+# The many ways charts write a chord, for the formats where brackets hold chords.
+_QUALITY = r"(?:major|minor|maj|min|ma|mi|m(?!m)|dim|aug|sus|add|omit|no|alt|dom|flat|sharp|[0-9#b\u266d\u266f+\u00b0\u00f8\u0394\u2206\u25b3*^])"
+_NUMERAL = r"[b#\u266d\u266f]?(?:vii|vi|iv|v|iii|ii|i|[1-7])"
+_LETTER = r"(?:[cdfga]is|[cdg]es|(?-i:[A-H]))"
+_ONE_ROOT = r"(?:[cdfga]is|[cdg]es|[ea]s|do|re|mi|fa|sol|la|si|" + _NUMERAL + r"|[a-h])"
+ONE_CHORD, LETTER_CHORD, NUMERAL_CHORD = (re.compile(rf"{root}{_QUALITY}*(?:/{_ONE_ROOT}{_QUALITY}*)*", re.I) for root in (_ONE_ROOT, _LETTER, _NUMERAL))
+SMALL_CHORD = re.compile(rf"[a-h]{_QUALITY}*(?:/[a-h]{_QUALITY}*)?", re.I)
+SOLFEGE = re.compile(rf"(?:do|re|mi|fa|sol|la|si){_QUALITY}*", re.I)
+SURE_SOLFEGE = re.compile(rf"sol|(?:do|re|mi|fa|sol|la|si){_QUALITY}+", re.I)   # "Do Sol" and "Lam Fa" are chords, "Do re mi" is sung
+EXTENSION = re.compile(rf"(?=.*\d){_QUALITY}+", re.I)   # the "(add9)" of "Em7 (add9)"
+COUNT = re.compile(r"[x\u00d7]?\d+|\d+(?:[x\u00d7]|st|nd|rd|th)", re.I)
+# Words a chart writes for the band. JOINING ones mark nothing by themselves: "[No]" and "[Only]" are sung.
+SECTION_WORDS = {word.lower() for kind in KINDS if kind != "Blank" for word in (kind, kind.replace("-", ""), kind + "s")} | {"solo"} | set(
+    "vs pc verso estrofa coro puente refrao ponte strophe brucke schluss couplet pont refrein brug vers refrang brygga".split())   # and in other languages
+CHORUSES = {"chorus", "choruses", "refrain", "refrains", "coro", "refrao", "refrein", "refrang"}
+BAND_WORDS = {"nc", "n/c", "chord", "chords", "dc", "ds", "fine", "tacet", "capo", "key", "repeat", "rpt", "break", "breakdown", "riff", "lick",
+              "build", "pre", "post", "ch", "lib", "rit", "hold", "stop", "drums", "segno", "bars", "modulate", "instruments"}
+JOINING = {"no", "to", "of", "and", "al", "only", "play", "time", "times", "x", "last", "final", "first", "middle", "change", "major", "minor", "flat",
+           "sharp", "ad", "guitar", "piano", "drum", "bass", "band", "musical", "double", "half", "full", "bar", "with", "then", "for", "in", "on", "go", "end", "beat", "beats"}
+CHART_WORDS = SECTION_WORDS | BAND_WORDS | JOINING
+CREDIT = re.compile(r"\*|(?:written|words|music|lyrics|arranged|arr\.?) by\b|words (?:and|&) music\b|ccli\b|copyright\b|\u00a9|let ring$|last time$", re.I)
+SECTION_START = re.compile(r"(?:pre|post)?[ -]?(?:" + "|".join(sorted(SECTION_WORDS)) + r")(?: ?\d+[a-z]?\b| ?(?-i:[A-D]|I{1,3}|IV|VI{0,3})$| (?:one|two|three|four|five|six)$| ?[-\u2013\u2014:(,/|=;+]| w/)", re.I)
+
+
+def unaccented(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+def bracket_words(inside):
+    """The parts of a bracket: "Em7 (add9)" is Em7 and add9, "N.C." is NC, "G->D" is G and D."""
+    plain = unaccented(inside).replace("\u266e", "")
+    return [word for word in re.split(r"[^\w#\u266d\u266f+\u00b0\u0394\u2206\u25b3*^/]+", re.sub(r"\.(?=\w\b)|\.$", "", plain)) if word.strip("/*_")]
+
+
+BETWEEN = ("Intro", "Outro", "Ending", "Interlude", "Instrumental", "Turnaround", "Vamp")
+
+
+def section_name(inside, alone=False):
+    """"Final Chorus x2" and "Verse 2 - Women only" name a section. "chorus of angels" is sung. alone
+    says the bracket is by itself on its line, where "Down Chorus" names one too."""
+    inside = " ".join(unaccented(inside).split())
+    if inside.lower() in ("blank", "final", "fin") or SECTION_START.match(inside):
+        return True
+    words = [re.sub(r"(?<=[a-z])\d+$", "", word.lower()) for word in bracket_words(inside)]
+    if alone and len(words) == 2 and words[1] in SECTION_WORDS and words[0] not in ("a", "the", "my", "your", "our", "this", "his", "in", "of"):
+        return True
+    return any(word in SECTION_WORDS for word in words) and all(word in CHART_WORDS or COUNT.fullmatch(word) for word in words)
+
+
+def chart_mark(inside):
+    """Whether the text of a bracket is for the band, where brackets hold chords: every part of it is
+    a chord, a count or a word charts use. One other word and it is sung, like "Selah x2"."""
+    if CREDIT.match(inside) or section_name(inside):
+        return True
+    words = bracket_words(inside)
+    if len(words) < 2 and all(ONE_CHORD.fullmatch(word) for word in words):
+        return True
+    counts = [bool(COUNT.fullmatch(word) or EXTENSION.fullmatch(word)) for word in words]
+    if any(all(count or chord.fullmatch(word) for word, count in zip(words, counts)) for chord in (NUMERAL_CHORD, SMALL_CHORD)):
+        return True
+    if any(SURE_SOLFEGE.fullmatch(word) for word in words) and all(count or SOLFEGE.fullmatch(word) for word, count in zip(words, counts)):
+        return True
+    # Letters are capitals here, and numerals never mix with words, so "I am", "I Am" and "I hold" are sung.
+    marks = [count or word.lower() in BAND_WORDS or bool(LETTER_CHORD.fullmatch(word)) for word, count in zip(words, counts)]
+    return any(marks) and all(mark or word.lower() in JOINING for word, mark in zip(words, marks))
+
+
+def sung_line(line, chords):
+    """A line of a song file with its bracketed text sorted by how it looks. What INLINE matches is a
+    chord and stays for the chart. Other marks are not sung and are taken out. Anything else, like
+    "[Selah]", is words. chords says the format keeps its chords in brackets, so every way to write
+    one counts (chart_mark); without it only plain ones do (MARK). None if only marks were on the line."""
+    def keep(match):
+        inside = match[0][1:-1].strip()
+        if INLINE.fullmatch(match[0]):
+            return match[0]
+        if chords:
+            music = chart_mark(inside)
+        else:
+            music = MARK.fullmatch(inside) or all(MARK.fullmatch(part) or not any(c.isalpha() for c in part) for part in inside.split())
+        return "" if music else match[0]
+    kept = re.sub(r"\[[^\[\]\n]*\]", keep, line)
+    if kept == line:
+        return line.rstrip()
+    return kept.replace("  ", " ").rstrip() if kept.strip() else None
+
 
 def separate_music(section, chart):
     """Keep the annotated master for editing and reflow. Audience words never include chord labels."""
@@ -182,7 +300,8 @@ def parse_song(text, name=""):
 
     - ChordPro ({title: ...}, {start_of_chorus}, {comment: Verse 2}, chords in [brackets]);
     - SHOWTIME's own form: "Title: ..." lines, then sections under [Verse 1] headings, with an
-      optional MIDI cue on the heading ("[Chorus] cue 1:60");
+      optional MIDI cue on the heading ("[Chorus] cue 1:60"). A backslash in front of a line in a
+      section keeps it as words ("\\Chorus");
     - a SongSelect lyrics file: the title on the first line, sections under lines that say
       "Verse 1", "Chorus" and so on, and the CCLI number and copyright at the end;
     - plain words with blank lines between verses, where a verse that comes back is the same section.
@@ -194,7 +313,8 @@ def parse_song(text, name=""):
     if len(text) > TEXT_MOST:
         raise PresenterError("That song is too long.")
     song = {"title": "", "author": "", "ccli": "", "copyright": "", "order": "", "lines": 0, "sections": []}
-    chordpro = re.search(r"\{\s*(title|t|key|start_of_chorus|soc|comment|c|start_of_verse|sov)\s*[:}]", text, re.I)
+    # Only at the start of a line: "\\{c: softly}" and "sing {c: softly}" are words.
+    chordpro = re.search(r"^[^\S\n]*\{\s*(title|t|key|start_of_chorus|soc|comment|c|start_of_verse|sov)\s*[:}]", text, re.I | re.M)
     if chordpro:
         text = chordpro_to_sections(text, song)
     lines = text.split("\n")
@@ -215,15 +335,21 @@ def parse_song(text, name=""):
             if current is not None:
                 body.append("")
             continue
+        if (current is not None or chordpro) and not footer and stripped.startswith("\\"):   # words as they are: see literal()
+            if current is None:
+                current, body = ("Verse", None), []
+            words = line.replace("\\", "", 1).rstrip()
+            body.append(align_chords(pending, words) if pending else words)
+            pending = None
+            continue
         low = stripped.lower()
-        if low.startswith("ccli song") or low.startswith("ccli license") or stripped.startswith(("©", "(c)", "(C)")) \
-                or low.startswith("for use solely with the songselect") or low.startswith("note: reproduction"):
+        if footer_line(stripped):
             footer = True
             after_number = low.startswith("ccli song")
             number = re.search(r"ccli song\s*(?:#|no\.?|number)?\s*(\d+)", low)
             if number:
                 song["ccli"] = number.group(1)
-            if stripped.startswith(("©", "(c)", "(C)")):
+            if stripped.startswith(NOTICES):
                 song["copyright"] = (song["copyright"] + " " if song["copyright"] else "") + stripped.lstrip("©").replace("(c)", "").replace("(C)", "").strip()
             continue
         if footer:
@@ -280,6 +406,10 @@ def parse_song(text, name=""):
     if not has_headings and sections:
         sections = stanzas_to_sections(sections[0]["text"])
     sections = [s for s in sections if s["text"].strip() or kind_of(s["label"]) == "Blank"]
+    if not sections:
+        raise PresenterError("No words were found in that song.")
+    if len(sections) > SECTIONS_MOST:
+        raise PresenterError(f"A song can have up to {SECTIONS_MOST} sections.")
     # Two sections with the same label: number them so the order can name each.
     seen = {}
     for section in sections:
@@ -289,11 +419,14 @@ def parse_song(text, name=""):
     for section in sections:
         if seen[section["label"]] > 1 and not re.search(r"\d$", section["label"]):
             counts[section["label"]] = counts.get(section["label"], 0) + 1
-            section["label"] = f"{section['label']} {counts[section['label']]}"
-    if not sections:
-        raise PresenterError("No words were found in that song.")
-    if len(sections) > SECTIONS_MOST:
-        raise PresenterError(f"A song can have up to {SECTIONS_MOST} sections.")
+            section["label"] = f"{section['label'][:36].strip()} {counts[section['label']]}"
+    if chordpro:   # a chart writes "[Chorus 1]" again each time it is sung
+        used = set()
+        for section in sections:
+            base, number = section["label"], 2
+            while section["label"].lower() in used:
+                section["label"], number = f"{base[:36].strip()} {number}", number + 1
+            used.add(section["label"].lower())
     song["sections"] = sections
     if not song["title"]:
         song["title"] = re.sub(r"\.(txt|cho|chopro|chordpro|pro)$", "", Path(name).name, flags=re.I) if name else "Untitled song"
@@ -301,25 +434,83 @@ def parse_song(text, name=""):
     return song
 
 
+MOVED = "\x02"   # around chords from outside a stanza, put on its words
+
+
 def chordpro_to_sections(text, song):
     out = []
     pending = []
-    for line in text.split("\n"):
+    far = 0           # how many of pending are above a blank line or a tempo, so not the next words' own
+    credits = False   # below a CCLI or copyright line, where parse_song reads no more words
+    unsung = set()    # where out has a credit, which chords must not join
+    seen = 0          # how far out has been looked at for its first words
+    named = set()   # where out has a heading that came from a bracket
+
+    def place_row(words, row):
+        """words with the plain chords of out[row], if it is a row of them, put in before more go beside them."""
+        if row < 0 or not chord_line(out[row]):
+            return words
+        slash = words.startswith("\\")
+        return "\\" * slash + align_chords(out.pop(row), words[slash:])
+
+    def beside(far):
+        """The pending chords as they go beside words, the first far of them marked as moved."""
+        return (MOVED + "".join(pending[:far]) + MOVED if far else "") + "".join(pending[far:])
+
+    def flush():
+        """Chords with no words after them in their part go on the end of the last words. A part that
+        is only chords (an intro) keeps them on a line of their own; one alone would read as a heading."""
+        last = next((i for i in range(len(out) - 1, -1, -1) if out[i].strip()), None)
+        if pending and last is not None and last not in unsung and not own_line(out[last]):
+            before = len(out)
+            words = place_row(out[last], last - 1)
+            out[last - (before - len(out))] = words + beside(len(pending) if last < before - 1 else 0)
+        elif len(pending) > 1:
+            out.append(" ".join(pending))
+        pending.clear()
+
+    for line in text.replace(MOVED, " ").split("\n"):
+        far = min(far, len(pending))
         if line.lstrip().startswith("#"):
             continue
         directive = re.match(r"^\s*\{\s*([a-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$", line, re.I)
-        # A ChordPro chord on its own line is music, even when it looks like a
-        # SHOWTIME heading. Anchor it before the next lyric within this stanza.
-        if INLINE.fullmatch(line.strip()):
-            pending.append(line.strip())
-            continue
-        if pending:
-            chords = "".join(pending)
+        # A tempo or a key leaves the chords above it waiting for the words below.
+        heads = directive and re.match(r"(start|end)_of_|[se]o[a-z]$|c$|comment|c[ib]$", directive[1], re.I)
+        if not directive:
+            head = re.match(r"\s*\[([^\[\]\n]{1,120})\]", line)
+            if head and section_name(head[1], alone=not line[head.end():].strip()):   # brackets around a section's name head that section
+                flush()
+                named.add(len(out))
+                out.append("[" + head[1].strip()[:40].strip() + "]")
+                line = line[head.end():].lstrip()
+                if not line:
+                    continue
+            line = sung_line(line, chords=True)
+            if line is None:
+                continue
+            # Chords on a line of their own go to the start of the next words in the same stanza.
+            if line.strip() and not INLINE.sub("", line).strip():
+                if not credits:
+                    pending.extend(m[0] for m in INLINE.finditer(line))
+                continue
+            if footer_line(line.strip()):
+                flush()
+                credits = True
+            while seen < len(out) and (not out[seen].strip() or seen in unsung or chord_line(out[seen])):
+                seen += 1
+            if line.strip() and (credits or seen >= len(out) and META.match(line)):
+                unsung.add(len(out))
+                out.append(line)
+                continue
+        if pending and line.strip() and not directive and not (LABEL_LINE.match(line) or footer_line(line.strip()) or chord_line(line)):
+            line = beside(far) + place_row(line, len(out) - 1).replace("\\", "", 1 if line.lstrip().startswith("\\") else 0)
             pending.clear()
-            if line.strip() and not directive:
-                line = chords + line
-            elif out and out[-1] and not HEADING.match(out[-1]):
-                out[-1] += chords
+        elif heads or not directive and (line.strip() or out and out[-1].strip() and len(out) - 1 not in unsung and not own_line(out[-1])):   # else they wait for the next words
+            flush()
+        elif pending:
+            far = len(pending)
+            if not directive:
+                continue
         if directive:
             key, value = directive.group(1).lower(), (directive.group(2) or "").strip()
             if key in ("title", "t"):
@@ -341,24 +532,52 @@ def chordpro_to_sections(text, song):
             elif key in ("comment", "c", "comment_italic", "ci", "comment_box", "cb") and value:
                 out.append("[" + value + "]")
             continue
-        out.append(CHORDPRO_CHORD.sub(lambda m: m[0] if INLINE.fullmatch(m[0]) else "", line).replace("  ", " ").rstrip())
-    if pending and out and out[-1] and not HEADING.match(out[-1]):
-        out[-1] += "".join(pending)
-    return "\n".join(out)
+        line = line.replace("  ", " ")
+        out.append("\\" + line if HEADING.match(line) else line)   # "[Selah]" alone on a line is sung
+    flush()
+    # A chart that names no verse, only its intro or its chorus, still has verses: they are found by their blank lines.
+    if named and not any((HEADING.match(line) or LABEL_LINE.match(line)) for i, line in enumerate(out) if i not in named):
+        between = {i for i in named if kind_of(out[i][1:]) in BETWEEN or "solo" in out[i].lower()}
+        choruses = {i for i in named if any(word.lower() in CHORUSES for word in bracket_words(out[i]))}
+        if between == named:
+            for i in named:
+                out[i] = ""
+        elif between | choruses == named:
+            full, sung = [], None   # sung: lines so far in this part, None before the first name
+            for i, line in enumerate(out):
+                if i in named:
+                    after = next((later for later in out[i + 1:] if later.strip()), "")
+                    only_chords = i in between and not INLINE.sub("", after).strip()
+                    if i in between and not only_chords and not HEADING.match(after):
+                        line = "[Verse]"   # its chords went to the start of these words
+                    sung = 1 if only_chords else 0
+                elif INLINE.sub("", line).strip() and not footer_line(line.strip()):
+                    if sung and not out[i - 1].strip():
+                        full.append("[Verse]")
+                    sung = None if sung is None else sung + 1
+                full.append(line)
+            out = full
+    if any(HEADING.match(line) or LABEL_LINE.match(line) for line in out):
+        out = [line.replace(MOVED, "") for line in out]
+    return "\n".join(out)   # else stanzas_to_sections reads the marks
 
 
 def stanzas_to_sections(text):
     """Plain words with blank lines between verses. A stanza that comes back word for word is the
     same section (the chorus, usually), so it is written once and named in the order twice."""
     stanzas = [s.strip("\n") for s in re.split(r"\n\s*\n", text) if s.strip()]
+
+    def same(stanza):   # an interlude's chords, put on the words beside it, are not the stanza's own
+        return re.sub(r"\W+", "", re.sub(f"{MOVED}[^{MOVED}]*{MOVED}", "", stanza).lower())
+
     counts = {}
     for stanza in stanzas:
-        key = re.sub(r"\W+", "", stanza.lower())
+        key = same(stanza)
         counts[key] = counts.get(key, 0) + 1
     sections, made = [], {}
     verse = 0
     for stanza in stanzas:
-        key = re.sub(r"\W+", "", stanza.lower())
+        key = same(stanza)
         if key in made:
             continue
         if counts[key] > 1:
@@ -367,8 +586,8 @@ def stanzas_to_sections(text):
             verse += 1
             label = f"Verse {verse}"
         made[key] = label
-        sections.append({"label": label, "text": stanza, "cue": None})
-    order = [made[re.sub(r"\W+", "", s.lower())] for s in stanzas]
+        sections.append({"label": label, "text": stanza.replace(MOVED, ""), "cue": None})
+    order = [made[same(s)] for s in stanzas]
     if any(counts[k] > 1 for k in counts):
         sections[0]["_order"] = order
     return sections
@@ -392,7 +611,8 @@ def song_text(song):
         head.append("Lines: as written" if song["lines"] < 0 else f"Lines: {song['lines']}")
     parts = ["\n".join(head)]
     for section in song["sections"]:
-        parts.append(f"[{section['label']}]{cue_text(section.get('cue'))}\n{section.get('chart', section['text'])}")
+        words = "\n".join(literal(line) for line in section.get("chart", section["text"]).split("\n"))
+        parts.append(f"[{section['label']}]{cue_text(section.get('cue'))}\n{words}")
     return "\n\n".join(parts) + "\n"
 
 
@@ -532,14 +752,14 @@ def check_song(song):
         later = section.get("cues") or {}
         if not isinstance(later, dict) or len(later) > SLIDES_MOST or not all(k.isdigit() and 0 < int(k) < SLIDES_MOST for k in later):
             raise PresenterError("A section's slide cues are numbered by slide.")
-        words = section["text"].replace("\r\n", "\n")
+        words = tidy_words(section["text"])
         if len(words) > SECTION_TEXT_MOST:
             raise PresenterError(f'The section "{label}" is longer than {SECTION_TEXT_MOST:,} characters. Split it into more sections.')
         kept.append({"label": label, "text": words, "cue": check_cue(section.get("cue"))})
         chart = section.get("chart", words)
         if not isinstance(chart, str) or len(chart) > SECTION_TEXT_MOST:
             raise PresenterError("Check the length of the chord chart.")
-        separate_music(kept[-1], chart)
+        separate_music(kept[-1], tidy_words(chart))
         later = {k: check_cue(c) for k, c in later.items()}
         later = {k: c for k, c in later.items() if c}
         if later:
@@ -1106,6 +1326,16 @@ class Presenter:
                 continue
         else:
             raise PresenterError("That song file's letters could not be read.")
+        import songformats
+        try:
+            if songformats.looks_like_openlyrics(text):
+                return self._keep_song(check_song(songformats.read_openlyrics(text, name)))
+            if songformats.looks_like_songbeamer(text):
+                raise PresenterError("That is a SongBeamer file, which SHOWTIME does not read yet. Export the song as OpenLyrics or text.")
+            if (name or "").lower().endswith((".sng", ".songpro")) or songformats.looks_like_songpro(text):
+                return self._keep_song(check_song(songformats.read_songpro(text, name)))
+        except songformats.SongFormatError as error:
+            raise PresenterError(str(error)) from None
         return self._keep_song(check_song(finish(parse_song(text, name))))
 
     def _keep_song(self, song):

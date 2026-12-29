@@ -285,12 +285,18 @@ struct PanelWeb: NSViewRepresentable {
             return "\(json)[0]"
         }
 
-        // A window that stays blank is loaded again: after a failed load, a page with no panel in
-        // it, or a web process that quit. Seen once on the first launch on Charlie's Mac.
+        // A window that stays blank is loaded again: after a failed load, a page that is neither the
+        // panel nor another station (the top bar links to them), or a web process that quit. Seen once
+        // on the first launch on Charlie's Mac.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            webView.evaluateJavaScript("!!document.getElementById('pg')") { [weak self] result, _ in
+            let probe = "document.getElementById('pg') ? 'panel' : document.getElementById('showtime-bar') ? 'station' : ''"
+            webView.evaluateJavaScript(probe) { [weak self] result, _ in
                 Task { @MainActor in
-                    if (result as? Bool) == true { self?.retries = 0; self?.listener.announce() } else { self?.again(webView) }
+                    switch result as? String {
+                    case "panel": self?.retries = 0; self?.listener.announce()
+                    case "station": self?.retries = 0
+                    default: self?.again(webView)
+                    }
                 }
             }
         }

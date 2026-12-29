@@ -8,6 +8,7 @@
  * - The sample service, typed into the transcript, brings suggested takes.
  * - In rehearsal a take is only written in the log, and OBS is sent nothing.
  * - In Live, a click on a camera cuts to it, and a click on a scene puts it on Preview.
+ * - Live and Next part each take two presses: the first press says what the second will do.
  *
  * Screenshots land in test-results/proof/: panel-1440 and panel-1440-suggestions.
  */
@@ -102,6 +103,8 @@ test("the panel shows real pictures, suggests takes from the transcript, and tak
   await expect(page.locator("#scenes .thumb img").first()).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#cameras .thumb")).toHaveCount(3, { timeout: 10_000 });
   await expect(page.locator("#cameras .thumb img")).toHaveCount(3, { timeout: 10_000 });
+  await page.locator("#next").click();
+  await expect(page.locator("#next")).toHaveText("Press again: start with Welcome");
   await page.locator("#next").click();   // rehearsal: written in the log only
   await expect(page.locator("#log")).toContainText("Would take Next part (rehearsal)");
   await expect(page.locator("#now")).toHaveText("Not started");
@@ -109,7 +112,10 @@ test("the panel shows real pictures, suggests takes from the transcript, and tak
 
   // Live: start the run, so there is a now and a next, then play the sample.
   await page.locator("#mode").click();
-  await page.locator("#next").click();
+  await expect(page.locator("#mode")).toHaveText("Press again to go LIVE");
+  await page.locator("#mode").click();
+  await expect(page.locator("#mode")).toHaveText("LIVE");
+  await page.locator("#next").dblclick();
   await expect(page.locator("#now")).toHaveText("Welcome", { timeout: 5_000 });
   await page.locator("#sample").click();
   await expect(page.locator("#suggestions li").first()).toBeVisible({ timeout: 20_000 });
@@ -144,11 +150,13 @@ test("the panel shows real pictures, suggests takes from the transcript, and tak
 
   // Next on the last part ends the run, so the service can be finished from the panel.
   for (const title of ["Prayer", "Sermon", "Closing"]) {
-    await page.locator("#next").click();
+    await page.locator("#next").dblclick();
     await expect(page.locator("#now")).toHaveText(title, { timeout: 5_000 });
   }
   await expect(page.locator("#next")).toHaveText("End the service ▸");
   await expect(page.locator("#next")).toBeEnabled();
+  await page.locator("#next").click();
+  await expect(page.locator("#next")).toHaveText("Press again: end the service");
   await page.locator("#next").click();
   await expect(page.locator("#now")).toHaveText("The run is over", { timeout: 5_000 });
 });

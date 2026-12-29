@@ -211,6 +211,18 @@ def main(tmp):
     check(until(lambda: obs.on() == ["Keys"], wait=10), f"once it sends a picture again, following goes back to it ({obs.on()})")
     spine.feed.write_text(json.dumps({"levels": [-120.0] * 4}), encoding="utf-8")
 
+    # ---- a take from a page that still thinks it is Live, after a station went to Rehearsal ----
+    status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"}, headers={"X-Showtime-Mode": "live"})
+    check(status == 409 and "Rehearsal" in answer["error"], "in Rehearsal a take marked Live is refused")
+    status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"})
+    check("Rehearsal" not in (answer or {}).get("error", ""), "a take with no mode mark (keys, phone, Stage app) is not")
+    spine.ask("POST", "/api/station", {"command": "mode", "mode": "live"})
+    status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"}, headers={"X-Showtime-Mode": "live"})
+    check("Rehearsal" not in (answer or {}).get("error", ""), "in Live a take marked Live goes through")
+    status, _ = spine.ask("POST", "/api/scene", {"name": "Wide"}, token=False, headers={"X-Showtime-Mode": "live"})
+    check(status == 401, "and the mode mark needs the pairing token like any take")
+    spine.ask("POST", "/api/station", {"command": "mode", "mode": "rehearsal"})
+
     # ---- actions and the journal ----
     status, listed = spine.ask("GET", "/api/actions")
     check(status == 200 and {"key.press", "rundown.step", "safe.scene", "mixer.change", "show.save", "presentation.change"} <= {a["name"] for a in listed["actions"]},
