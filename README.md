@@ -17,6 +17,18 @@ Nothing outside the building controls anything inside it. Commands stay on site.
 | `app/` | The Booth menu bar app for each production Mac, and `app/Showtime`, the SHOWTIME app with on-device listening (Swift, macOS). |
 | `scripts/` | Repository tools, such as the pre-publish check. |
 
+## Live loudness meter
+
+A read-only meter for a selected macOS audio input or a recording. With FFmpeg installed:
+
+```sh
+python3 spine/tools/live_loudness.py --list
+python3 spine/tools/live_loudness.py --file recording.m4a
+python3 spine/tools/live_loudness.py "Your Audio Device" --minutes 10 --target -14 --tp -1
+```
+
+It reports integrated, short-term and momentary loudness, true peak and loudness range. Targets are configurable references, not platform guarantees; the optional `--log` records numerical measurements locally. No gain changes, console/OBS control, automatic stream routing or audio recording. This CLI is a foundation for a future Mixer/Status display; the control surface does not yet include it.
+
 ## Running the tests
 
 - Spine: `spine/tools/test_all.sh` runs the Python tests and the Playwright browser tests (`cd spine && npm ci` first).
