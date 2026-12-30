@@ -345,3 +345,17 @@ test("another station entering Practice cancels a pending mode press", async ({ 
   await mode.click();
   await expect(mode).toHaveText("OBS control");
 });
+
+test("Enter held before focusing the shared mode button cannot change mode", async ({ page }) => {
+  const url = new URL(await start());
+  url.pathname = "/obs/pages/presenter.html";
+  await page.goto(url.href);
+  const mode = page.locator("#mode");
+  await expect(mode).toHaveText("OBS control");
+  await page.keyboard.down("Enter");
+  await mode.focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForResponse(r => r.url().endsWith("/api/station") && r.request().method() === "GET");
+  await expect(mode).toHaveText("OBS control", { timeout: 800 });
+});

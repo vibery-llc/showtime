@@ -120,7 +120,7 @@
     if (!event.repeat) {
       if (event.target.id === 'mode') modeKeys.add(event.key);
       else modeKeys.delete(event.key);
-    } else if (modeKeys.has(event.key)) {
+    } else if (event.target.id === 'mode' || modeKeys.has(event.key)) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
