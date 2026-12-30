@@ -99,7 +99,7 @@ export function workspace() {
       const queued = selected === next?.item && i === next.slide;
       const flag = active ? (changed ? 'Revised' : 'On screen') : queued ? 'Up next' : '';
       const name = item.type === 'Song' ? sections[i] : 'Slide ' + (i + 1);
-      tile.setAttribute('aria-label', `Show slide ${i + 1} · ${name} ${flag}`);
+      tile.setAttribute('aria-label', `Show slide ${i + 1} · ${name} ${flag} · ${text}`);
       tile.className = active && !changed ? 'current' : queued ? 'queued' : '';
       tile.innerHTML = `<span class="tile-title">${name}<b>${flag}</b></span>`;
       tile.prepend(frame(text, item.theme));

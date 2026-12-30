@@ -26,6 +26,7 @@ test('browsing a rundown item does not immediately put it on screen', async ({ p
   await page.screenshot({ path: 'test-results/proof/editor.png' });
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(output).toContainText('Light spills over the hills');
+  await expect(page.getByRole('button', { name: /Show slide 1/ })).toHaveAccessibleName(/Revised opening/, { timeout: 900 });
   await page.getByRole('button', { name: /Show slide 1/ }).click();
   await expect(output).toContainText('Revised opening');
   await page.getByRole('button', { name: 'Edit slides' }).click();
