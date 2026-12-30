@@ -203,3 +203,29 @@ test("Status asks only for what needs a person, and the top bar ties the station
   const journal = readFileSync(join(folder, "journal.jsonl"), "utf8");
   expect(journal).toContain('"action": "station.change"');
 });
+
+test("Status pairs equipment icons with readings and keeps checklist progress in sync at the keyboard", async ({ page }) => {
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.goto(`${base}status.html#${token}`);
+  await expect(page.locator("#watched")).toBeVisible({ timeout: 10000 });
+  const recording = page.getByLabel("Recording is on");
+  await recording.focus();
+  await page.screenshot({ path: PROOF + "/status-pending.png" });
+  await page.keyboard.press("Space");
+  await expect(page.locator("#checks-left")).toHaveText("6 of 7 still to check today.");
+  await expect(recording).toBeFocused();
+  await expect(recording.locator("..")).toHaveClass(/done/, { timeout: 1500 });
+  const completed = page.getByRole("progressbar", { name: "Checks completed" });
+  await expect(completed).toHaveJSProperty("value", 1);
+  await expect(completed).toHaveJSProperty("max", 7);
+  await page.screenshot({ path: PROOF + "/status-complete.png" });
+  await page.keyboard.press("Space");
+  await expect(completed).toHaveJSProperty("value", 0);
+  await expect(recording.locator("..")).not.toHaveClass(/done/);
+  await expect(page.locator("#rows li svg")).toHaveCount(await page.locator("#rows li").count());
+  await expect(page.getByRole("heading", { name: "Broadcast" })).toBeVisible();
+  await expect(page.locator("#rows")).toContainText("StreamingOn air");
+  await expect(page.locator("#watched")).toBeInViewport();
+  await page.screenshot({ path: PROOF + "/status-laptop.png", fullPage: true });
+});

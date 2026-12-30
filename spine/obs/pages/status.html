@@ -1,142 +1,146 @@
 <!doctype html>
-<!-- vibery:SHOWTIME Status station. Served by tools/spine.py. It speaks only when someone has to act:
-     "Needs a person" lists what is wrong and what to do; everything that is fine is one quiet line each.
-     The before-going-live list is ticked by hand and belongs to one day. All of it comes from
-     GET /api/station (tools/station.py), which the shared top bar (topbar.js) reads too. -->
 <html lang="en" class="showtime-status">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SHOWTIME · Status</title>
 <link rel="stylesheet" href="status.css">
-<style>
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/22px var(--sans); }
-  .page { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; }
-  main { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-  aside { flex: 1 1 340px; max-width: 440px; display: flex; flex-direction: column; gap: 16px; }
-  h1, h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  h1 { font-size: 22px; line-height: 28px; }
-  h2 { font-size: 17px; }
-  main h2 { margin-top: 8px; }
-  .need { border-radius: 16px; border: 1px solid var(--warn); background: var(--surface); padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
-  .need.fault { border-color: var(--fault); }
-  .need svg { flex: none; margin-top: 2px; }
-  .need .words { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .need .title { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-  .need .detail { color: var(--ink-muted); }
-  .clear { border-radius: 16px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px; color: var(--ink-muted); display: flex; gap: 10px; align-items: center; }
-  button { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--control-border); background: transparent; color: var(--ink); font: 15px var(--sans); display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  .card { border-radius: 16px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-  .card h2 { margin-bottom: 4px; }
-  .card label { display: flex; gap: 10px; align-items: center; min-height: 40px; cursor: pointer; }
-  .card input[type=checkbox] { width: 20px; height: 20px; flex: none; }
-  .card .done { color: var(--ink-muted); }
-  .muted { color: var(--ink-muted); font-size: 13px; }
-</style>
 </head>
 <body>
 <div id="showtime-bar" data-station="status"></div>
 <script src="topbar.js"></script>
-<div class="page">
-  <main>
-    <h1><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>Needs a person</h1>
+<main class="desk">
+  <header>
+    <h1>Station status</h1>
+    <div class="timestamp"><span id="checked">Waiting for the first reading</span></div>
+  </header>
+  <section class="attention" aria-labelledby="needs-title">
+    <h2 id="needs-title">Needs attention</h2>
     <div id="needs" aria-live="polite"></div>
-    <div id="clear" class="clear" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6cb6f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Nothing needs a person right now.</div>
-    <h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Everything else</h2>
-    <ul class="rows" id="rows"></ul>
-    <p class="muted" id="checked"></p>
-  </main>
-  <aside>
-    <section class="card" aria-labelledby="checks-title">
-      <h2 id="checks-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg>Before going live</h2>
-      <div id="checks"></div>
-      <span class="muted" id="checks-left"></span>
-    </section>
+    <div id="clear" hidden>No issues reported</div>
+  </section>
+  <section class="readings" aria-labelledby="readings-title">
+    <h2 id="readings-title">System readings</h2>
+    <div id="rows" class="rows"></div>
+  </section>
+  <aside aria-labelledby="checks-title">
+    <h2 id="checks-title">Before going live</h2>
+    <div class="completion">
+      <span id="checks-left" role="status">Loading checks…</span>
+      <progress hidden aria-label="Checks completed"></progress>
+    </div>
+    <div id="checks"></div>
+    <p id="error" role="alert"></p>
   </aside>
-</div>
-<script>
-(function () {
-  'use strict';
-  var $ = function (id) { return document.getElementById(id); };
-  var WARN = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>';
-  var FAULT = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>';
-  var PHONE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2h10v20H7zM11 18h2"/></svg>';
-  var shown = '';
+</main>
+<script type="module">
+import { icon, renderRows } from './status-rows.js';
 
-  function act(body) {
-    return window.ShowtimeBar.ask('POST', '/api/station', body).then(function (a) {
-      if (a.status === 200) window.dispatchEvent(new CustomEvent('showtime:station', { detail: a.data }));
-    }).then(window.ShowtimeBar.refresh);
+const $ = id => document.getElementById(id);
+const bar = window.ShowtimeBar;
+const glyph = {
+  'picture-sound': 'screen', recording: 'record', 'stream-key': 'stream', 'words-plan': 'slides',
+  'light-cue': 'light', click: 'headset', backup: 'backup',
+};
+
+$('checked').before(icon('clock'));
+$('checks-title').prepend(icon('checks'));
+$('readings-title').prepend(icon('activity'));
+$('clear').prepend(icon('done'));
+
+async function act(body) {
+  try {
+    const answer = await bar.ask('POST', '/api/station', body);
+    if (answer.status !== 200) throw new Error();
+    $('error').textContent = '';
+    draw(answer.data);
+  } catch {
+    $('error').textContent = 'Change not confirmed. Check the connection and try again.';
+    if (bar.view()) drawChecks(bar.view().checklist || []);
   }
+  bar.refresh();
+}
 
-  function drawNeeds(needs) {
-    var box = $('needs');
-    var key = JSON.stringify(needs);
-    if (key === shown) return;   // nothing changed: a redraw would move a focused button
-    shown = key;
-    box.replaceChildren();
-    $('clear').hidden = needs.length > 0;
-    needs.forEach(function (n) {
-      var card = document.createElement('div');
-      card.className = 'need' + (n.level === 'fault' ? ' fault' : '');
-      card.setAttribute('data-need', n.id);
-      card.innerHTML = n.level === 'fault' ? FAULT : WARN;
-      card.firstChild.setAttribute('stroke', n.level === 'fault' ? '#ff8a5c' : '#f5b83d');
-      var words = document.createElement('div'); words.className = 'words';
-      var t = document.createElement('span'); t.className = 'title'; t.textContent = n.title; words.appendChild(t);
-      if (n.detail) { var d = document.createElement('span'); d.className = 'detail'; d.textContent = n.detail; words.appendChild(d); }
-      card.appendChild(words);
-      if (n.action === 'watched') {
-        var b = document.createElement('button'); b.type = 'button'; b.id = 'watched';
-        b.innerHTML = PHONE + 'I watched it';
-        b.addEventListener('click', function () { act({ command: 'watched' }); });
-        card.appendChild(b);
-      }
-      box.appendChild(card);
-    });
-  }
-
-  function drawRows(rows) {
-    var ul = $('rows');
-    ul.replaceChildren();
-    rows.forEach(function (r) {
-      var li = document.createElement('li');
-      var a = document.createElement('span'); a.textContent = r.name;
-      var b = document.createElement('span'); b.textContent = r.state;
-      li.appendChild(a); li.appendChild(b); ul.appendChild(li);
-    });
-  }
-
-  function drawChecks(list) {
-    var box = $('checks');
-    if (box.contains(document.activeElement)) {   // keep focus: only change what each box says
-      list.forEach(function (c) { var i = box.querySelector('[data-check="' + c.id + '"]'); if (i) i.checked = c.done; });
-    } else {
-      box.replaceChildren();
-      list.forEach(function (c) {
-        var label = document.createElement('label');
-        var input = document.createElement('input'); input.type = 'checkbox'; input.checked = c.done; input.setAttribute('data-check', c.id);
-        input.addEventListener('change', function () { act({ command: 'check', id: c.id, done: input.checked }); });
-        label.appendChild(input); label.appendChild(document.createTextNode(c.text));
-        if (c.done) label.className = 'done';
-        box.appendChild(label);
-      });
+let shown = '';
+function drawNeeds(needs) {
+  const key = JSON.stringify(needs);
+  if (key === shown) return; // Preserve focus while polling.
+  shown = key;
+  const box = $('needs');
+  box.replaceChildren();
+  $('clear').hidden = needs.length > 0;
+  $('needs-title').textContent = needs.length ? 'Needs attention · ' + needs.length : 'Automated checks';
+  for (const need of needs) {
+    const item = document.createElement('div');
+    item.className = 'need ' + (need.level === 'fault' ? 'fault' : 'warn');
+    item.dataset.need = need.id;
+    const words = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = need.title;
+    words.append(title);
+    if (need.detail) {
+      const detail = document.createElement('p');
+      detail.textContent = need.detail;
+      words.append(detail);
     }
-    var left = list.filter(function (c) { return !c.done; }).length;
-    $('checks-left').textContent = left ? left + ' of ' + list.length + ' still to check today.' : 'All checked for today.';
+    item.append(icon(need.level), words);
+    if (need.action === 'watched') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'watched';
+      button.append(icon('phone'), 'I watched it');
+      button.addEventListener('click', () => act({ command: 'watched' }));
+      item.append(button);
+    }
+    box.append(item);
   }
+}
 
-  window.addEventListener('showtime:station', function (e) {
-    var v = e.detail;
-    drawNeeds(v.needs || []);
-    drawRows(v.rows || []);
-    drawChecks(v.checklist || []);
-    $('checked').textContent = v.checkedAt ? 'Last health look ' + new Date(v.checkedAt.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + '.' : 'Waiting for the first health look.';
+function drawChecks(list) {
+  const box = $('checks');
+  // Keep the native inputs in place so an update never takes focus from a volunteer.
+  const previous = new Map(Array.from(box.querySelectorAll('input'), input => [input.dataset.check, input]));
+  list.forEach((check, index) => {
+    let input = previous.get(check.id);
+    if (!input) {
+      const label = document.createElement('label');
+      input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset.check = check.id;
+      input.addEventListener('change', () => act({ command: 'check', id: check.id, done: input.checked }));
+      label.append(input, icon(glyph[check.id]), document.createElement('span'));
+      box.append(label);
+    }
+    previous.delete(check.id);
+    const label = input.parentElement;
+    if (box.children[index] !== label) box.insertBefore(label, box.children[index]);
+    label.lastChild.textContent = check.text;
+    input.checked = check.done;
+    label.classList.toggle('done', check.done);
   });
-})();
+  for (const input of previous.values()) input.parentElement.remove();
+  const left = list.filter(check => !check.done).length;
+  const progress = document.querySelector('.completion progress');
+  progress.hidden = !list.length;
+  progress.max = list.length || 1;
+  progress.value = list.length - left;
+  const summary = !list.length ? 'No checklist available' :
+    left ? left + ' of ' + list.length + ' still to check today.' : 'All checked for today.';
+  if ($('checks-left').textContent !== summary) $('checks-left').textContent = summary;
+}
+
+function draw(view) {
+  drawNeeds(view.needs || []);
+  renderRows($('rows'), view.rows || []);
+  drawChecks(view.checklist || []);
+  $('checked').textContent = view.checkedAt ? 'Last check ' +
+    new Date(view.checkedAt.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toLocaleTimeString([], {
+      hour: 'numeric', minute: '2-digit', second: '2-digit'
+    }) : 'Waiting for the first reading';
+}
+
+window.addEventListener('showtime:station', event => draw(event.detail));
+if (bar.view()) draw(bar.view());
 </script>
 </body>
 </html>
