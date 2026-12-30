@@ -404,6 +404,27 @@ def _checked(title, abbreviation, books, file_name):
     return {"name": title[:80], "abbreviation": abbreviation, "books": clean}
 
 
+def expand_joined(translations, ref):
+    """Include whole joined verses, even when the other edition joins a different pair."""
+    if not ref["verse"]:
+        return ref
+    chapter = dict(ref, verse=0)
+    ranges = sorted((first, last) for text in translations
+                    for first, last, _ in passage(text, chapter) if first < last)
+    # Coalesce overlaps before intersecting the request so expansion works in both directions.
+    merged = []
+    for first, last in ranges:
+        if merged and first <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    start, end = ref["verse"], ref["to"]
+    for first, last in merged:
+        if first <= end and last >= start:
+            start, end = min(start, first), max(end, last)
+    return dict(ref, verse=start, to=end)
+
+
 def passage(bible, ref):
     """The verses of a passage in one translation: [(first, last, words)]. First and last differ where the
     translation joins verses, and asking for either brings both."""

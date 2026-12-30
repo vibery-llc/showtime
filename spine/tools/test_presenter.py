@@ -1056,6 +1056,23 @@ def bibles(tmp):
     check([(s["label"], s["parallel"]) for s in made._slides(paired)] == [
         ("John 3:17-18", [{"name": "GAP2", "text": "17-18 Joined."}, {"name": "GAP", "text": "17 Seventeen. 18 Eighteen."}])],
         "parallel slides align a joined range with the other translation's separate verses")
+    for single in ("John 3:17", "John 3:18"):
+        partial = made._slides(dict(paired, ref=single))
+        check(partial == made._slides(paired) and partial[0]["footer"] == "John 3:17-18 · GAP2 / GAP",
+              f"the full joined range appears in both columns and the footer for {single}")
+    check(made._slides(joined)[0]["footer"] == "John 3:17-18 · GAP2", "a joined verse expands the single edition footer too")
+    bridge = made.import_bible("bridge.json", json.dumps({"name": "Bridge", "abbreviation": "BR",
+                              "books": {"John": {"3": {"16-17": "Earlier."}}}}).encode())
+    try:
+        chained = made.change({"command": "service.add", "type": "bible", "ref": "John 3:18", "bibles": [bridge, both]})["made"]
+    except P.PresenterError:
+        check(False, "a joined range brings in a second overlapping range before translation validation")
+    else:
+        slide = made._slides(made._item(chained))[0]
+        check(slide["footer"] == "John 3:16-18 · BR / GAP2" and len(slide["parallel"]) == 2,
+              "a joined range brings in a second overlapping range before translation validation")
+        made.change({"command": "service.remove", "id": chained})
+    made.change({"command": "bible.remove", "id": bridge})
     made.change({"command": "service.remove", "id": paired["id"]})
     made.change({"command": "service.remove", "id": joined["id"]})
     made.change({"command": "bible.remove", "id": both})

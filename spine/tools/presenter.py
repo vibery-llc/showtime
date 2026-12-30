@@ -1089,11 +1089,10 @@ class Presenter:
         except bible.BibleError:
             return []
         names = {b["id"]: b for b in self.bibles}
-        versions = []
-        for bible_id in item.get("bibles", [])[:2]:
-            text = self._bible(bible_id)
-            if text and bible_id in names:
-                versions.append((names[bible_id]["abbreviation"], {first: (last, said) for first, last, said in bible.passage(text, ref)}))
+        editions = [(names[b]["abbreviation"], self._bible(b)) for b in item.get("bibles", [])[:2] if b in names]
+        ref = bible.expand_joined((text for _, text in editions if text), ref)
+        versions = [(name, {first: (last, said) for first, last, said in bible.passage(text, ref)})
+                    for name, text in editions if text]
         numbers = sorted({v for _, words in versions for v in words})
         per = item.get("perSlide") or (1 if len(versions) > 1 else 2)
         footer = bible.reference_text(ref) + " · " + " / ".join(name for name, _ in versions)
@@ -2084,13 +2083,17 @@ def do_service_add(self, asked, cues):
         if not isinstance(chosen, list) or not 1 <= len(chosen) <= 2 or \
                 not all(isinstance(c, str) and c in known for c in chosen) or len(set(chosen)) != len(chosen):
             raise PresenterError("Choose one Bible, or two to show side by side.")
-        lasts = []
+        editions = []
         for bible_id in chosen:
             name, text = next(b["name"] for b in self.bibles if b["id"] == bible_id), self._bible(bible_id)
             if not text:
                 raise PresenterError(f"{name} could not be read. Import it again.")
-            if not bible.passage(text, ref):
-                raise PresenterError(f"{bible.reference_text(ref)} is not in {name}.")
+            editions.append((name, text))
+        expanded = bible.expand_joined((text for _, text in editions), ref)
+        lasts = []
+        for name, text in editions:
+            if not bible.passage(text, expanded):
+                raise PresenterError(f"{bible.reference_text(expanded)} is not in {name}.")
             lasts.append((bible.passage(text, dict(ref, verse=0))[-1][1], name))
         if ref["to"] > max(lasts)[0]:
             raise PresenterError(f"{bible.reference_text(dict(ref, verse=0))} ends at verse {max(lasts)[0]} in {max(lasts)[1]}.")
