@@ -1,4 +1,4 @@
-"""What every SHOWTIME station shares: Rehearsal or Live, the service order's now and next, the
+"""What every SHOWTIME station shares: Practice or OBS control, the service order's now and next, the
 before-going-live list, and the Status station's two lists (what needs a person, and everything else).
 
 SHOWTIME is one app with five stations (Cameras, Presenter, Tracks, Levels, Status) under one top
@@ -6,9 +6,9 @@ bar (obs/pages/topbar.js). This file keeps the little each station must agree on
 Status station's view from what the spine already knows: the health look, the run of the service
 (tools/rundown.py) and the presenter. It talks to no OBS and no network.
 
-  mode       "rehearsal" or "live". Cameras follows it: in Rehearsal a camera or scene take is only
+  mode       "rehearsal" or "live". Cameras follows it: in Practice a camera or scene take is only
              written down. Presenter screens and light cues work in both, so a rehearsal can use them.
-             It is kept in memory only, so a restart always comes back in Rehearsal.
+             Practice is kept in memory only. A restart restores OBS control.
   checked    the before-going-live list, ticked by hand. It belongs to one calendar day; the next
              day starts with nothing ticked.
   watched    when a person last said they watched the stream from outside the building's network.
@@ -86,7 +86,8 @@ class Station:
         self.path = Path(path) if path else None
         self.clock = clock
         self.lock = threading.Lock()
-        self.mode = "rehearsal"
+        # "live" is the existing wire value for routing takes to OBS. It never starts a stream.
+        self.mode = "live"
         self.mode_at = None
         saved = {}
         if self.path and self.path.exists():
@@ -130,7 +131,7 @@ class Station:
         with self.lock:
             if command == "mode":
                 if asked.get("mode") not in MODES:
-                    raise StationError("Choose Rehearsal or Live.")
+                    raise StationError("Choose Practice or OBS control.")
                 if asked["mode"] != self.mode:
                     self.mode, self.mode_at = asked["mode"], now
                 return self.brief()

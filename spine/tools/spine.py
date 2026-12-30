@@ -109,7 +109,7 @@ ACTIONS = {
     ("PUT", "/api/calls"): ("calls.save", "Save the call names said for scenes and cameras.", "low"),
     ("POST", "/api/scene"): ("scene.put", "Put one scene up: on Preview with Studio Mode on, else on Program.", "air"),
     ("POST", "/api/camera"): ("camera.take", "Put one camera up in the camera scene by hand. Following goes off.", "air"),
-    ("POST", "/api/station"): ("station.change", "Switch every station between Rehearsal and Live, tick the before-going-live list, or say the stream was watched.", "low"),
+    ("POST", "/api/station"): ("station.change", "Switch every station between Practice and OBS control, tick the before-going-live list, or say the stream was watched.", "low"),
 }
 NOT_RECORDED = {"/api/presentation/import", "/api/presenter/import"}   # its body is a file: only its size is written down
 
@@ -216,7 +216,7 @@ class Server(mixer.Server):
         return mixer.Server.unpaired(self, address, wrong)
 
 
-# Takes the Cameras page sends only in Live; see do_POST.
+# Takes the Cameras page sends only in OBS control; see do_POST.
 LIVE_TAKES = ("/api/camera", "/api/scene", "/api/press", "/api/rundown")
 
 class Handler(mixer.Handler):
@@ -447,12 +447,17 @@ class Handler(mixer.Handler):
         """POST /api/scene {"name": scene}: as a scene key does, for any scene OBS has, keyed or not."""
         try:
             asked = self._asked(1024)
-            if not (isinstance(asked, dict) and set(asked) == {"name"} and isinstance(asked["name"], str) and asked["name"]):
+            if not (isinstance(asked, dict) and set(asked) <= {"name", "expectedStudio"}
+                    and isinstance(asked.get("name"), str) and asked["name"]
+                    and isinstance(asked.get("expectedStudio", False), bool)):
                 raise ValueError
         except ValueError:
             return self._json(400, {"error": 'Send {"name": a scene}.'})
         try:
-            self.server.remote.press({"does": "scene", "target": asked["name"]})
+            key = {"does": "scene", "target": asked["name"]}
+            if "expectedStudio" in asked:
+                key["expectedStudio"] = asked["expectedStudio"]
+            self.server.remote.press(key)
         except remote.CannotDo as cannot:
             return self._json(409, {"error": str(cannot)})
         except remote.ObsDown as down:
@@ -697,13 +702,13 @@ class Handler(mixer.Handler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path in LIVE_TAKES and self.headers.get("X-Showtime-Mode") == "live":
-            # A take sent by a page that still thinks it is Live is refused once any station has gone
-            # back to Rehearsal. Calls without the header (keys, the phone, the Stage app) are unchanged.
+            # A take sent by a page that still thinks it controls OBS is refused once any station has gone
+            # back to Practice. Calls without the header (keys, the phone, the Stage app) are unchanged.
             station = self.server.station
             if not self._paired():
                 return
             if station is not None and station.mode != "live":
-                return self._json(409, {"error": "Rehearsal: takes are only logged.", "mode": station.mode})
+                return self._json(409, {"error": "Practice is on. Panel takes are only logged.", "mode": station.mode})
         if path == "/api/presenter/preview":
             if not self._paired():
                 return
