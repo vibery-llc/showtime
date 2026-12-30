@@ -8,7 +8,7 @@ Status station's view from what the spine already knows: the health look, the ru
 
   mode       "rehearsal" or "live". Cameras follows it: in Practice a camera or scene take is only
              written down. Presenter screens and light cues work in both, so a rehearsal can use them.
-             It is kept in memory only, so a restart always comes back in Practice.
+             Practice is kept in memory only. A restart restores OBS control.
   checked    the before-going-live list, ticked by hand. It belongs to one calendar day; the next
              day starts with nothing ticked.
   watched    when a person last said they watched the stream from outside the building's network.
