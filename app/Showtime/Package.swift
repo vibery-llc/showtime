@@ -14,9 +14,10 @@ let package = Package(
         .executable(name: "Showtime", targets: ["Showtime"]),
         .library(name: "ShowtimeListen", targets: ["ShowtimeListen"]),
     ],
+    dependencies: [.package(path: "../../tracks")],
     targets: [
         .target(name: "ShowtimeListen", linkerSettings: [.linkedFramework("Speech"), .linkedFramework("AVFoundation"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox")]),
-        .executableTarget(name: "Showtime", dependencies: ["ShowtimeListen"], linkerSettings: [.linkedFramework("WebKit")]),
+        .executableTarget(name: "Showtime", dependencies: ["ShowtimeListen", .product(name: "TracksWorkspace", package: "tracks")], linkerSettings: [.linkedFramework("WebKit")]),
         .testTarget(name: "ShowtimeListenTests", dependencies: ["ShowtimeListen"]),
         .testTarget(name: "ShowtimeTests", dependencies: ["Showtime"]),
     ]

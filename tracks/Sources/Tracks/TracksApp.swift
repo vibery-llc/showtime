@@ -1,18 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-@main struct TracksApp: App {
-    var body: some Scene {
-        Window("SHOWTIME Tracks", id: "tracks") {
-            Mixer().preferredColorScheme(.dark)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1050, height: 820)
+public struct TracksWorkspace: View {
+    private let standalone: Bool
+    public init(standalone: Bool = false) { self.standalone = standalone }
+
+    public var body: some View {
+        Mixer(standalone: standalone).preferredColorScheme(.dark)
     }
 }
 
 private let mint = Color(red: 0.32, green: 0.93, blue: 0.76)
-private let colors: [Color] = [mint, .purple, .orange, .cyan, .pink]
+let stemColors: [Color] = [.mint, .cyan, .indigo, .pink, .yellow, .orange, .purple, .blue]
 
 private let simulated = CommandLine.arguments.contains("--simulate-usb")
 private let midiOut = MIDIOut()
@@ -26,9 +25,22 @@ private let simulation = USBDevice(id: 9999, uid: "simulation", stream: 9998,
     name: "Simulation only", manufacturer: "SHOWTIME", channels: 24, rate: 48000)
 
 struct Mixer: View {
-    @StateObject private var player = Player(
-        offlineOnly: simulated || CommandLine.arguments.contains("--offline"),
-        benchEnabled: CommandLine.arguments.contains("--usb-bench"))
+    @StateObject private var player: Player
+    @StateObject private var pad = AmbientPad()
+    @State private var showRouting = false
+    @State private var showMixer = false
+    @State private var suppliedKey: String?
+    @State private var shift = 0
+    @State private var originals: [Stem] = []
+    @State private var renderingKey: Task<Void, Never>?
+
+    init(standalone: Bool = true) {
+        let bench = CommandLine.arguments.contains("--usb-bench")
+        let silent = simulated || CommandLine.arguments.contains("--offline") ||
+            (!standalone && !bench && !CommandLine.arguments.contains("--tracks-stereo"))
+        _player = StateObject(wrappedValue: Player(offlineOnly: silent, benchEnabled: bench))
+    }
+
     @State private var devices: [USBDevice] = []
     @State private var showHAL = false
     @State private var confirmArm = false
@@ -36,7 +48,7 @@ struct Mixer: View {
     @State private var result: String?
     @State private var title = "No song loaded"
     @State private var demoTask: Task<Void, Never>?
-    private var preparing: Bool { demoTask != nil }
+    private var preparing: Bool { demoTask != nil || renderingKey != nil }
     @State private var demoFolder: URL?
     @State private var error: String?
     @State private var picking = false
@@ -49,43 +61,46 @@ struct Mixer: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            setList
+            setList.disabled(renderingKey != nil || renderTask != nil)
             main
         }
         .background(Color(red: 0.065, green: 0.073, blue: 0.094))
         .onAppear {
-            player.sendSlide = { midiOut.tap(note: $0) }
+            if !player.offlineOnly { player.sendSlide = { midiOut.tap(note: $0) } }
             if let launchSet, songs.isEmpty { openSet(launchSet) }
         }
     }
 
     private var setList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("SET").tracking(2).bold().font(.caption).padding(.top, 34)
+            Text("RUNDOWN").tracking(2).bold().font(.caption).padding(.top, 34)
             if songs.isEmpty {
                 Text("Open a folder of song folders.").foregroundStyle(.secondary).font(.callout)
             }
-            ForEach(Array(songs.enumerated()), id: \.element.id) { n, song in
-                Button { choose(song) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("\(n + 1)").monospacedDigit().foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(song.title).font(.headline).lineLimit(1)
-                            if let sub = song.manifest?.subtitle, !sub.isEmpty {
-                                Text(sub).font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                ForEach(Array(songs.enumerated()), id: \.element.id) { n, song in
+                    Button { choose(song) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(n + 1)").monospacedDigit().foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(song.title).font(.headline).lineLimit(1)
+                                if current == song, let key = pad.key, shift != 0 {
+                                    Text("Key " + key.name + " · Transposed").font(.caption).foregroundStyle(mint)
+                                } else if let sub = song.manifest?.subtitle, !sub.isEmpty {
+                                    Text(sub).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
+                            Spacer()
                         }
-                        Spacer()
-                    }
-                    .padding(10)
-                    .background(current == song ? mint.opacity(0.18) : .white.opacity(0.04),
-                                in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(.plain)
+                        .padding(10)
+                        .background(current == song ? mint.opacity(0.18) : .white.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                }
+                .disabled(player.playing || preparing)
             }
-            .disabled(player.playing || preparing)
-            Spacer()
             Button("Open set…") { pickingSet = true }.disabled(player.playing)
-            Text(midiOut.ready ? "Lyrics follow over MIDI · \(MIDIOut.name)" : "MIDI unavailable")
+            Text(player.offlineOnly ? "Silent rehearsal · MIDI off" : midiOut.ready ? "Lyrics follow over MIDI · \(MIDIOut.name)" : "MIDI unavailable")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16).padding(.bottom, 24)
@@ -109,6 +124,7 @@ struct Mixer: View {
         do {
             let fresh = try SongFolder.read(song.url)
             try player.load(fresh)
+            newSong()
             current = fresh
             title = fresh.title
             clearDemo()
@@ -122,12 +138,90 @@ struct Mixer: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private var recordedKey: String? { suppliedKey ?? player.manifest?.key }
+
+    private func newSong() {
+        originals = player.stems
+        shift = 0
+        suppliedKey = nil
+        pad.follow(SongKey(player.manifest?.key))
+        showMixer = player.mode != .stereo || player.stems.contains { $0.role == .unassigned }
+    }
+
+    private var keyPicker: some View {
+        Menu {
+            if SongKey(recordedKey) == nil {
+                Section("Confirm recorded key") {
+                    ForEach(SongKey.names, id: \.self) { name in
+                        Button(name) { suppliedKey = name; pad.follow(SongKey(name)) }
+                    }
+                }
+            } else {
+                Section("Transpose music and pad · check Presenter separately") {
+                    ForEach(-6...6, id: \.self) { offset in
+                        let name = SongKey(recordedKey, shift: offset)?.name ?? ""
+                        Button(name + (offset == 0 ? " · Original" : String(format: "   %+.0f", Double(offset)))) {
+                            transpose(offset)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(pad.key.map { "Key  " + $0.name } ?? "Set key")
+        }.fixedSize().disabled(player.playing || player.stayArmed || player.preparingUSB || player.armed)
+    }
+
+    private func transpose(_ offset: Int) {
+        guard offset != shift, let key = SongKey(recordedKey, shift: offset), !player.playing,
+              !player.stayArmed, !player.armed, !player.preparingUSB, !preparing else { return }
+        if shift == 0 { originals = player.stems }
+        let stems = originals
+        renderingKey = Task {
+            defer { renderingKey = nil }
+            do {
+                let result = try await Transposition.render(stems: stems, semitones: offset)
+                defer { result.cleanup() }
+                try Task.checkCancellation()
+                try player.replaceMusic(result.urls)
+                shift = offset
+                pad.follow(key)
+            } catch is CancellationError { }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private var padStrip: some View {
+        HStack(spacing: 14) {
+            Button {
+                if pad.active { pad.fadeOut() }
+                else {
+                    do { try pad.start(silent: player.offlineOnly) }
+                    catch { self.error = error.localizedDescription }
+                }
+            } label: {
+                Label(pad.active ? "Fade pad" : "Start pad", systemImage: "waveform")
+            }.disabled(pad.key == nil || pad.transitioning)
+            .buttonStyle(.borderedProminent).tint(pad.active ? mint : .gray)
+            if let key = pad.key {
+                Label("Key " + key.name, systemImage: "lock.fill").foregroundStyle(mint)
+            } else { Text("Set the recorded song key first").foregroundStyle(.secondary) }
+            if pad.transitioning { ProgressView().controlSize(.small) }
+            Spacer()
+            Picker("Pad sound", selection: $pad.tone) {
+                ForEach(AmbientPad.Tone.allCases, id: \.self) { Text($0.rawValue) }
+            }.labelsHidden().frame(width: 112).disabled(pad.transitioning)
+            Image(systemName: "speaker.wave.2").foregroundStyle(.secondary)
+            Slider(value: $pad.level, in: 0...1).frame(width: 120).tint(mint).accessibilityLabel("Pad level")
+            Text("\(Int(pad.level * 100))%").monospacedDigit().frame(width: 38)
+        }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private var section: String? {
         player.manifest?.sections.last(where: { $0.at <= player.position })?.label
     }
 
     private var main: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 14) {
             HStack {
                 Image(systemName: "waveform").foregroundStyle(mint).font(.title)
                 Text("SHOWTIME").bold().tracking(2)
@@ -139,33 +233,32 @@ struct Mixer: View {
             }
             .controlSize(.large)
             .disabled(preparing || player.playing)
-            routing
-            if player.mode != .split { transport }
-            HStack(spacing: 12) {
-                Text("MIXER").tracking(2).bold()
-                Text("\(player.stems.count) stems").foregroundStyle(.secondary)
-                Spacer()
-                Group {
-                    Text("Mute").frame(width: 36)
-                    Text("Solo").frame(width: 36)
-                    Text("Volume").frame(width: 166)
-                    Color.clear.frame(width: 60, height: 1)
-                }.foregroundStyle(.secondary)
-            }.font(.caption)
-            if player.stems.isEmpty {
-                ContentUnavailableView("Choose stems for one song", systemImage: "waveform.badge.plus",
-                    description: Text("Select aligned WAV or AIFF files together, or try the four-part demo."))
-            } else {
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(player.stems.indices, id: \.self) { row($0) }
+            ScrollView {
+                VStack(spacing: 14) {
+                    if player.stems.isEmpty {
+                        ContentUnavailableView("Select a song from the rundown", systemImage: "waveform",
+                            description: Text("Or open a set folder to see its songs, sections and stems."))
+                            .frame(height: 300)
+                    } else {
+                        if player.mode != .split { transport }
+                        if player.mode == .stereo && !player.benchEnabled { padStrip }
+                        DisclosureGroup("Stem mixer  ·  \(player.stems.count)", isExpanded: $showMixer) {
+                            ForEach(player.stems.indices, id: \.self) { row($0) }
+                        }.padding(14).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                     }
-                }
+                    DisclosureGroup("Routing  ·  " + player.mode.rawValue, isExpanded: $showRouting) {
+                        routing.padding(.top, 10)
+                    }.padding(14).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                }.padding(1)
             }
+            .disabled(renderingKey != nil)
+            if renderingKey != nil { ProgressView("Rendering music in the new key…").controlSize(.small) }
             HStack {
                 Label(outputStatus, systemImage: "speaker.wave.2")
                 Spacer()
-                Text("Rehearsal only · Verify every stem before use")
+                Text("Presenter key is separate").foregroundStyle(shift == 0 ? Color.secondary : .orange)
+                Button("Stop all") { player.endLive(); pad.stop() }.foregroundStyle(.red)
+
             }.font(.callout).foregroundStyle(.secondary)
         }
         .disabled(renderTask != nil)
@@ -174,7 +267,7 @@ struct Mixer: View {
             if player.mode == .usb { refresh() }
         }
         .onChange(of: player.stems) { _, _ in result = nil }
-        .padding(32)
+        .padding(22)
         .frame(minWidth: 850, minHeight: 630)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.wav, .aiff],
                       allowsMultipleSelection: true) { result in
@@ -182,6 +275,7 @@ struct Mixer: View {
                 let urls = try result.get()
                 guard let first = urls.first else { return }
                 try player.load(urls)
+                newSong()
                 current = nil
                 title = urls.count == 1 ? first.deletingPathExtension().lastPathComponent :
                     first.deletingLastPathComponent().lastPathComponent
@@ -192,7 +286,7 @@ struct Mixer: View {
               set: { if !$0 { error = nil; player.playbackError = nil } })) {
             Button("OK") {}
         } message: { Text(error ?? player.playbackError ?? "") }
-        .onDisappear { renderTask?.cancel(); demoTask?.cancel(); player.unload(); clearDemo() }
+        .onDisappear { pad.stop(); renderingKey?.cancel(); renderTask?.cancel(); demoTask?.cancel(); player.unload(); clearDemo() }
     }
 
     private var routing: some View {
@@ -200,7 +294,9 @@ struct Mixer: View {
             HStack {
                 Picker("Output", selection: Binding(get: { player.mode }, set: {
                     result = nil
+                    pad.stop()
                     player.setMode($0)
+                    showMixer = $0 != .stereo
                     refresh()
                 })) {
                     ForEach(OutputMode.allCases, id: \.self) { Text($0.rawValue) }
@@ -331,18 +427,21 @@ struct Mixer: View {
     }
 
     private var transport: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 12) {
             HStack(spacing: 14) {
                 Button {
                     do {
-                        if player.playing { player.pause() } else { try player.play() }
+                        if player.playing { player.pause() }
+                        else if player.offlineOnly { player.rehearse() }
+                        else { try player.play() }
                     } catch { self.error = error.localizedDescription }
                 } label: {
                     Image(systemName: player.playing ? "pause.fill" : "play.fill")
                         .font(.title2).frame(width: 52, height: 52)
                         .foregroundStyle(.black).background(mint, in: Circle())
                 }.keyboardShortcut(.space, modifiers: [])
-                    .disabled(player.mode == .usb && !player.playing && !player.armed && !player.stayArmed)
+                    .disabled(!player.playing && (pad.transitioning ||
+                        (player.mode == .usb && !player.offlineOnly && !player.armed && !player.stayArmed)))
                     .accessibilityLabel(player.playing ? "Pause" : "Play")
                 Button { player.stop() } label: {
                     Image(systemName: "stop.fill").font(.title3).frame(width: 36, height: 36)
@@ -359,9 +458,14 @@ struct Mixer: View {
                     }
                 }
                 Spacer()
+                keyPicker
                 Text(clock(scrubbing ? preview : player.position)).font(.system(size: 30, weight: .medium))
                 Text("/  " + clock(player.duration)).foregroundStyle(.secondary)
             }.buttonStyle(.plain).monospacedDigit()
+            if player.duration > 0 {
+                Timeline(player: player)
+                    .disabled(player.preparingUSB)
+            }
             Slider(value: Binding(
                 get: { scrubbing ? preview : player.position },
                 set: { if scrubbing { preview = $0 } else { player.seek($0) } }
@@ -369,17 +473,17 @@ struct Mixer: View {
                 if editing { preview = player.position } else { player.seek(preview) }
                 scrubbing = editing
             })
-                .accessibilityLabel("Song position").tint(mint)
+                .padding(.leading,104).accessibilityLabel("Song position").tint(mint)
         }
-        .disabled(player.duration == 0 || preparing || player.offlineOnly ||
+        .disabled(player.duration == 0 || preparing ||
                   (player.mode == .stereo && player.benchEnabled) ||
                   player.stems.contains(where: { $0.role == .unassigned }))
-        .padding(24).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func row(_ i: Int) -> some View {
         let stem = player.stems[i]
-        let color = colors[i % colors.count]
+        let color = stemColors[i % stemColors.count]
         return HStack(spacing: 12) {
             Capsule().fill(color).frame(width: 4, height: 29)
             Text(String(format: "%02d", i+1)).monospacedDigit().foregroundStyle(.secondary)
@@ -402,7 +506,7 @@ struct Mixer: View {
             Picker("Route", selection: Binding(get: { stem.role }, set: { player.assign($0, to: i) })) {
                 ForEach(Role.allCases, id: \.self) { Text($0.rawValue) }
             }.labelsHidden().frame(width: 105)
-                .disabled(Role.initial(stem.name) == .cue || player.playing)
+                .disabled(Role.initial(stem.name) == .cue || player.playing || shift != 0)
                 .help("Click, guide, count-in, cue, split and metronome names are locked to Cue.")
             Group {
                 mixButton("M", stem.muted, .orange) { player.toggleMute(i) }
@@ -445,6 +549,7 @@ struct Mixer: View {
                 let urls = try await Task.detached { try Demo.write(to: folder, rate: 48000) }.value
                 try Task.checkCancellation()
                 try player.load(urls)
+                newSong()
                 clearDemo()
                 demoFolder = folder
                 for i in 0..<3 { player.assign(.music, to: i) }

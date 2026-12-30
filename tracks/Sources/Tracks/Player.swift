@@ -349,9 +349,28 @@ final class Player: ObservableObject {
         }
     }
 
+    // Prepare all replacement files before switching, retaining the current mix and route.
+    func replaceMusic(_ urls: [URL]) throws {
+        guard urls.count == stems.count, !playing, !stayArmed, !armed, !preparingUSB else {
+            throw RoutingError.changed
+        }
+        let imported = try urls.map(ImportedFile.init)
+        let tracks = try imported.map { try AVAudioFile(forReading: $0.url) }
+        guard files.indices.allSatisfy({ i in
+            files[i].length == tracks[i].length &&
+            files[i].processingFormat.sampleRate == tracks[i].processingFormat.sampleRate &&
+            (stems[i].role == .music || urls[i] == stems[i].url)
+        }) else { throw RoutingError.changed }
+        stop()
+        discardGraph()
+        files = tracks
+        stems = stems.enumerated().map { i, stem in
+            guard stem.role == .music else { return stem }
+            return Stem(source: imported[i], role: stem.role, volume: stem.volume, muted: stem.muted, solo: stem.solo)
+        }
+    }
+
     func load(_ urls: [URL]) throws {
-        manifest = nil
-        lastSlide = nil
         if mode == .usb {
             // Only the song transition may temporarily clear the selection without
             // revoking consent. selectUSB checks the next song’s exact device.
@@ -371,6 +390,8 @@ final class Player: ObservableObject {
             ])
         }
         stop()
+        manifest = nil
+        lastSlide = nil
         playbackError = nil
         if mode != .usb { mode = .stereo }
         outputs = Array(repeating: 0, count: tracks.count)
