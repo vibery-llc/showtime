@@ -996,7 +996,9 @@ class Presenter:
 
     @staticmethod
     def _deck_version(item):
-        # Only PowerPoint renders stored a notes field on every picture before versioning.
+        # Follower stills also carry notes, but ProPresenter owns their slides.
+        if item and "follows" in item:
+            return None
         if item and item["type"] == "pictures" and item.get("pictures") and all("notes" in p for p in item["pictures"]):
             return item.get("deckVersion", "legacy")
         return None
@@ -1080,6 +1082,8 @@ class Presenter:
                 version = self._deck_version(item)
                 if version:
                     entry["deckVersion"] = version
+                else:
+                    entry.pop("deckVersion", None)
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
