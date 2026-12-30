@@ -1,3 +1,4 @@
+import { renderRows } from '../obs/pages/status-rows.js';
 import '../obs/pages/status.css';
 
 export default {
@@ -13,24 +14,13 @@ export default {
     const station = document.createElement('div');
     station.className = 'showtime-status';
     station.style.cssText = 'padding: 20px; background: var(--ground)';
-    const rows = document.createElement('ul');
-    rows.className = 'rows';
-    rows.setAttribute('aria-label', 'Equipment');
-    station.append(rows);
-
-    function row(label, value) {
-      const item = document.createElement('li');
-      for (const text of [label, value]) {
-        const cell = document.createElement('span');
-        cell.textContent = text;
-        item.append(cell);
-      }
-      rows.append(item);
-    }
-
-    row('OBS', connected ? 'Connected' : 'Not answering');
-    if (connected) row('On Program', program || 'Nothing');
-    row('Presenter screens', showingWords ? 'Showing words' : 'Clear');
+    const readings = document.createElement('div');
+    readings.className = 'rows';
+    station.append(readings);
+    const rows = [{ name: 'OBS', state: connected ? 'Connected' : 'Not answering' }];
+    if (connected) rows.push({ name: 'On Program', state: program || 'Nothing' });
+    rows.push({ name: 'Presenter screens', state: showingWords ? 'Showing words' : 'Clear' });
+    renderRows(readings, rows);
     return station;
   },
 };

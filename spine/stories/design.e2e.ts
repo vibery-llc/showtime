@@ -34,3 +34,12 @@ test('wide controls tables stay inside the mobile documentation page', async ({ 
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(375);
   }
 });
+
+test('the equipment story separates a disconnected OBS from working Presenter output', async ({ page }) => {
+  await page.goto('/iframe.html?id=status-equipment--disconnected&viewMode=story');
+  const obs = page.getByRole('listitem').filter({ hasText: 'Not answering' });
+  await expect(obs).toBeVisible();
+  await expect(obs.locator('svg')).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole('listitem').filter({ hasText: 'Showing words' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'On Program' })).toHaveCount(0);
+});
