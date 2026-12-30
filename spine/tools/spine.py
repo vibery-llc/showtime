@@ -806,7 +806,7 @@ class Spine:
         self.stopping.set()
 
     # following by scene
-    def _holds_cameras(self, scene):
+    def _holds_cameras(self, scene, *, visible=False):
         made = self.server.mixer
         if made is None or not scene:
             return False
@@ -815,7 +815,14 @@ class Spine:
         try:
             items = made.cameras.obs.call("GetSceneItemList", {"sceneName": scene}).get("sceneItems") or []
         except (remote.ObsDown, remote.ObsSaidNo):
+            if visible:
+                return None
             return self.holds.get(scene)   # None: not known, and asked again at the next look
+        if visible:
+            # Tally follows the enabled source even with automatic following off.
+            # Keep the existing follow policy based on membership alone.
+            return any(item.get("sourceName") == made.data["cameraScene"] and item.get("sceneItemEnabled")
+                       for item in items)
         self.holds[scene] = any(item.get("sourceName") == made.data["cameraScene"] for item in items)
         return self.holds[scene]
 
@@ -903,7 +910,7 @@ class Spine:
                 problems.append(f"No picture, only black, from {name}. " + (f"Following shows {use[name]} in its place." if name in use else "Following leaves it out until it has a picture.")
                                 + (" For a Desk View camera, open the Desk View app." if "desk view" in name.lower() else " Check that the camera is connected and awake."))
             follow = {"on": view["follow"]["on"], "auto": made.data["follow"].get("auto", True), "showing": view["follow"]["showing"], "why": view["follow"]["why"],
-                      "scene": made.data["cameraScene"], "worshipOnAir": bool(obs.get("connected") and self.holds.get(obs.get("live"), obs.get("live") == made.data["cameraScene"])),
+                      "scene": made.data["cameraScene"], "worshipOnAir": bool(obs.get("connected") and self._holds_cameras(obs.get("live"), visible=True)),
                       "cameras": [{"name": c["name"], "shows": c["shows"], "on": c["on"], "picture": self.pictures.get(c["name"], "unknown")} for c in view["cameras"]],
                       "mixer": view["capture"]}
             if follow["worshipOnAir"] and not follow["on"]:
