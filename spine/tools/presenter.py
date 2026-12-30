@@ -994,6 +994,13 @@ class Presenter:
     def _item(self, item_id):
         return next((i for i in self.service["items"] if i["id"] == item_id), None)
 
+    @staticmethod
+    def _deck_version(item):
+        # Only PowerPoint renders stored a notes field on every picture before versioning.
+        if item and item["type"] == "pictures" and item.get("pictures") and all("notes" in p for p in item["pictures"]):
+            return item.get("deckVersion", "legacy")
+        return None
+
     def _slides(self, item):
         """The slides of one playlist item, ready for the grid and the screens."""
         kind = item["type"]
@@ -1070,6 +1077,9 @@ class Presenter:
             items = []
             for item in self.service["items"]:
                 entry = dict(item, slides=self._slides(item))
+                version = self._deck_version(item)
+                if version:
+                    entry["deckVersion"] = version
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
@@ -1557,6 +1567,27 @@ class Presenter:
                 out.write(data)
             os.replace(temporary, path)
         return name
+
+    def replace_powerpoint(self, item_id, version, pictures):
+        """Recheck after rendering. A different operator could have taken or revised the deck."""
+        with self.news:
+            item = self._item(item_id)
+            if not version or self._deck_version(item) != version:
+                raise PresenterError("The PowerPoint changed or was removed. Reopen it and try again.")
+            if self.live["itemId"] == item_id and self.live["showing"]:
+                raise PresenterError("Clear the screen or show another item before updating this PowerPoint.")
+            if item.get("cues"):
+                raise PresenterError("Remove the slide cues before updating, then assign them to the revised slides.")
+            # Commit the new service to disk before changing in-memory state or the cursor.
+            revision = dict(item, pictures=pictures, deckVersion=new_id())
+            items = [revision if old is item else old for old in self.service["items"]]
+            service = dict(self.service, items=items)
+            write_json(self.folder / "service.json", service)
+            self.service = service
+            if self.live["itemId"] == item_id:
+                self.live.update(slide=None, since=None, at=None)
+            self._changed()
+            return item_id
 
     def add_item(self, item, place=None):
         with self.news:
