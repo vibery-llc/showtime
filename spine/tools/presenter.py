@@ -2060,8 +2060,19 @@ def do_service_new(self, asked, cues):
     self._save_service()
 
 
+def _slide_target(self, asked):
+    """Check the rendered revision under the change lock before using a slide number."""
+    item = self._item(_need_id(asked, "itemId"))
+    if item is None:
+        raise PresenterError("That item is no longer in the service.")
+    version = self._deck_version(item)
+    if version is not None and asked.get("deckVersion", "legacy") != version:
+        raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")
+    return item
+
+
 def do_take(self, asked, cues):
-    self._go(_need_id(asked, "itemId"), asked.get("slide"), cues)
+    self._go(_slide_target(self, asked)["id"], asked.get("slide"), cues)
 
 
 def do_step(self, asked, cues):
@@ -2100,9 +2111,7 @@ def do_message(self, asked, cues):
 def do_cue_set(self, asked, cues):
     """Set or clear the MIDI cue on one slide. On a song the cue belongs to that slide of its section,
     so it goes out each time the song reaches it, in this service and the next."""
-    item = self._item(_need_id(asked, "itemId"))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked)
     slide = asked.get("slide")
     slides = self._slides(item)
     if type(slide) is not int or not 0 <= slide < len(slides):

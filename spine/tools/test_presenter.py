@@ -427,17 +427,18 @@ def replace_powerpoint(tmp):
 
     _, first = upload(render=lambda data: [("Slide 1", "", "First notes", b"before"), ("Slide 2", "", "", b"last")])
     target = first["made"]
-    update = "&replace=" + target + "&version=" + first["service"]["items"][0].get("deckVersion", "legacy")
+    version = first["service"]["items"][0]["deckVersion"]
+    update = "&replace=" + target + "&version=" + version
     welcome = made.change({"command": "service.add", "type": "text", "text": "Welcome"})["made"]
     made.change({"command": "service.move", "id": welcome, "to": 0})
     made.change({"command": "service.update", "id": target, "title": "Sunday sermon", "advance": 12})
-    made.change({"command": "take", "itemId": target, "slide": 1})
+    made.change({"command": "take", "itemId": target, "deckVersion": version, "slide": 1})
     before = made.snapshot()
     check(upload(update)[0] == 400 and made.snapshot() == before, "a live deck cannot be replaced")
     made.change({"command": "clear", "layer": "all"})
-    made.change({"command": "cue.set", "itemId": target, "slide": 0, "cue": {"channel": 1, "note": 60, "velocity": 127}})
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": {"channel": 1, "note": 60, "velocity": 127}})
     check(upload(update)[0] == 400, "never guess where an existing slide cue belongs in a revision")
-    made.change({"command": "cue.set", "itemId": target, "slide": 0, "cue": None})
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": None})
     check(upload("&replace=" + welcome)[0] == 400 and upload("&replace=")[0] == 400, "invalid replacements cannot append")
     status, answer = upload(update)
     items = made.state()["service"]["items"]
@@ -448,6 +449,19 @@ def replace_powerpoint(tmp):
     check(made.snapshot()["slide"] is None and made.live["slide"] is None, "a cleared deck stays clear without a stale cursor")
     check(upload(update)[0] == 400, "a stale editor cannot overwrite a newer revision")
     check(made.snapshot()["next"]["image"] == items[1]["slides"][0]["image"], "the next preview stays with the revised sermon")
+    slide = {"itemId": target, "slide": 0}
+    current = dict(slide, deckVersion=items[1]["deckVersion"])
+    cue = {"channel": 1, "note": 62, "velocity": 127}
+    for old in (dict(slide, deckVersion=version), slide):
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=cue)), "changed"),
+              "a stale cue editor cannot add a cue to the replacement")
+        made.change(dict(current, command="cue.set", cue=cue))
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=None)), "changed")
+              and made.state()["service"]["items"][1]["slides"][0].get("cue") == cue,
+              "a stale cue editor cannot remove a new cue")
+        made.change(dict(current, command="cue.set", cue=None))
+        check(refused(lambda: made.change(dict(old, command="take")), "changed") and not made.live["showing"],
+              "a stale tile cannot take a replacement slide live")
     made.change({"command": "next"})
     check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
     check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")

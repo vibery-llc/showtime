@@ -300,7 +300,7 @@
         bar.appendChild(pen);
       }
       tile.append(pic, bar);
-      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n }); });
+      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n, deckVersion: it.deckVersion }).catch(function () {}); });
       tile.addEventListener('contextmenu', function (e) { e.preventDefault(); openCue(it, n, slide); });
       grid.appendChild(tile);
     });
@@ -560,8 +560,8 @@
       return;
     }
     if ($('left').contains(t) && (k === ' ' || !$('serviceTools').hidden)) return;
-    // Let Space activate the focused navigation button without advancing output.
-    if (k === ' ' && t === $('locate')) return;
+    // Let Space activate the focused navigation or update button without advancing output.
+    if (k === ' ' && (t === $('locate') || (t.closest && t.closest('.deckUpdate')))) return;
     if (k === ' ' || k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); step(1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); step(-1); }
     else if (/^[1-9]$/.test(k)) { e.preventDefault(); jump('verse', +k); }
@@ -858,7 +858,7 @@
 
   // ---- cues ----
   function openCue(it, n, slide) {
-    cueFor = { itemId: it.id, slide: n };
+    cueFor = { itemId: it.id, slide: n, deckVersion: it.deckVersion };
     $('cueerror').textContent = '';
     $('cuehint').textContent = it.type === 'song'
       ? 'This cue belongs to the song\'s ' + slide.label + ': it goes out each time the ' + slide.label + ' starts, in every service.'
@@ -872,11 +872,11 @@
   $('cueform').addEventListener('submit', function (e) {
     if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, cue: cueValue() })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: cueValue() })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cueremove').addEventListener('click', function () {
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, cue: null })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: null })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cuetest').addEventListener('click', function () {
