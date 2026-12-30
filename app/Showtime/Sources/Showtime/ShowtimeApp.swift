@@ -116,7 +116,7 @@ final class Spine: ObservableObject {
         let obs = json["obs"] as? [String: Any]
         let up = obs?["connected"] as? Bool ?? false
         obsUp = up
-        obsLine = up ? "OBS: \((obs?["live"] as? String) ?? "?") on air" : "OBS is not answering"
+        obsLine = up ? "OBS Program · \((obs?["live"] as? String) ?? "?")" : "OBS is not answering"
         problems = (json["problems"] as? [String]) ?? []
     }
     @Published private(set) var listenFrom: String? = UserDefaults.standard.string(forKey: AudioInputs.chosenKey)
