@@ -888,7 +888,7 @@ class Spine:
                 problems.append(f'OBS has no scene named "{made.data["cameraScene"]}", so there are no cameras to follow.')
             capture = view["capture"]["state"]
             if capture != "listening":
-                problems.append({"no-device": f'The mixer "{view["capture"]["device"]}" is not plugged in or not found.', "no-mixer": f'The mixer "{view["capture"]["device"]}" cannot be heard.',
+                problems.append({"no-device": "No mixer selected. Open Mac settings → Mixer input.", "no-mixer": f'The mixer "{view["capture"]["device"]}" cannot be heard.',
                                  "no-ffmpeg": "ffmpeg is not installed, so the mixer cannot be heard.", "starting": "Still starting to listen to the mixer.",
                                  "unsupported": "Hearing the mixer is not written for this computer."}.get(capture, "The mixer is not being heard."))
             if obs["connected"]:
@@ -1006,7 +1006,7 @@ def main():
     server.station = station.Station(args.token_file.parent / "station.json")
     try:
         data = mixer.load(args.mixer_file)
-        source = mixer.Feed(args.feed_file) if args.feed_file else mixer.Ffmpeg(data["mixer"]["device"])
+        source = mixer.Feed(args.feed_file) if args.feed_file else mixer.Ffmpeg(data["mixer"]["device"], args.token_file.parent / "mixer-input.json")
         server.mixer = mixer.Mixer(args.mixer_file, data, remote.Obs(obs_port, password, allowed=mixer.REQUESTS), source)
         lines.append(f'  Mixer: listening for "{data["mixer"]["device"]}"; cameras in the OBS scene "{data["cameraScene"]}".' if data["mixer"]["device"]
                      else "  Mixer: none is named in the mixer file yet.")

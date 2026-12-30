@@ -66,6 +66,11 @@
   .thumb.on-preview { border-color: var(--preview); }
   .thumb.suggested { border-color: var(--suggest); box-shadow: 0 0 0 3px rgba(245,184,61,.35); }
   .thumb .badge { position: absolute; right: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; font: 700 11px var(--sans); background: var(--live); }
+  .thumb .badge.selected { background: var(--brand); }
+  #cameraRoute { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  #cameraRoute button { border-color: var(--preview); }
+  #cameraResult { color: var(--ink-muted); }
+  #cameraResult.warn, #suggestions .why.warn { color: var(--warn); }
   .thumb .badge.dark { background: var(--fault); }
   .now { font-size: 20px; font-weight: 700; line-height: 26px; }
   .muted { color: var(--ink-muted); }
@@ -141,6 +146,10 @@
     <section class="card">
       <h2>Cameras <span class="muted" id="camnote">· checking mode</span></h2>
       <div id="cameras" class="strip"></div>
+      <div id="cameraRoute" hidden>
+        <span id="cameraResult" role="status"></span>
+        <button id="previewCameras" type="button" hidden></button>
+      </div>
     </section>
   </div>
 
@@ -151,7 +160,7 @@
       <div class="runrow" style="margin-top:8px"><div><span class="muted">Next </span><b id="nexttitle">—</b></div></div>
     </section>
     <section class="card">
-      <h2>Suggested takes <span class="muted">· Enter takes the top one, Esc lets it go</span></h2>
+      <h2>Suggested takes <span class="muted">· Enter accepts the first · Esc dismisses</span></h2>
       <ul id="suggestions"></ul>
       <div id="nosuggest">Listening for cues. Nothing to suggest yet.</div>
     </section>
@@ -213,7 +222,15 @@
     }).catch(function () { obs = null; drawHealth(); });
   }
   function pollHealth() {
-    return ask('GET', '/api/health').then(function (a) { if (a.status === 200) { health = a.data; drawHealth(); drawCameras(); } }).catch(function () {});
+    return ask('GET', '/api/health').then(function (a) { if (a.status === 200) {
+      var changed = suggestions.some(function (s) {
+        if (s.action !== 'camera') return false;
+        var next = a.data.follow;
+        return blackCamera(s.target) !== !!(next && next.cameras.some(function (c) { return c.name === s.target && c.picture === 'black'; }));
+      });
+      health = a.data; drawHealth();
+      if (changed) drawSuggestions(); else drawCameras();
+    } }).catch(function () {});
   }
   function pollKeys() {
     return ask('GET', '/api/keys').then(function (a) { if (a.status === 200) keys = a.data.keys || []; }).catch(function () {});
@@ -233,7 +250,8 @@
     var words = ['showtime', 'showtime next', 'showtime take'];
     calls.forEach(function (c) { words.push(c.call); words = words.concat(c.say || []); });
     ((rd && rd.parts) || []).forEach(function (p) { words.push(p.title); });
-    native.postMessage({ hints: words.filter(Boolean).slice(0, 100) });
+    calls.forEach(function (c) { words.push('Showtime ' + c.kind + ' ' + c.call); });
+    native.postMessage({ hints: Array.from(new Set(words.filter(Boolean))).slice(0, 100) });
   }
   function context() {
     var follow = health && health.follow;
@@ -343,18 +361,39 @@
       b.classList.toggle('suggested', sug.indexOf(name) !== -1);
     }, function (name) { act({ action: 'scene', target: name, label: 'Scene: ' + name }); });
   }
+  function blackCamera(name) {
+    var f = health && health.follow;
+    return !!f && f.cameras.some(function (c) { return c.name === name && c.picture === 'black'; });
+  }
   function drawCameras() {
     var follow = health && health.follow, sug = suggestedTargets('camera');
     $('camnote').textContent = live === null ? '· checking mode' : !live ? '· Practice · log only'
-      : follow ? '· ' + follow.scene + (follow.on ? ' · following is on, a cut switches it off' : ' · click to cut') : '· no mixer, so no cameras';
+      : follow ? '· ' + follow.scene + (follow.on ? ' · selecting stops following' : ' · select a source') : '· no cameras';
+    var selected = follow && follow.showing;
+    var route = $('cameraRoute'), result = $('cameraResult'), preview = $('previewCameras');
+    route.hidden = !live || !selected;
+    var dark = blackCamera(selected);
+    var staged = obs && obs.studio && follow && obs.preview === follow.scene;
+    var program = obs && obs.live;
+    var routed = follow && follow.worshipOnAir && health.obs && health.obs.live === program;
+    result.classList.toggle('warn', dark);
+    result.textContent = !selected ? '' : dark ? 'No picture from ' + selected + '. Choose another camera.'
+      : selected + ' selected in ' + follow.scene + (staged ? ' · Check Preview before TAKE' : ' · Program: ' + (program || 'unknown'));
+    preview.hidden = routed || !selected || dark || !obs || !obs.connected || !obs.studio || staged || program === follow.scene;
+    preview.textContent = follow ? 'Preview ' + follow.scene : '';
+    preview.onclick = function () {
+      if (live && obs && obs.studio && !preview.hidden && !route.hidden && !blackCamera(selected)) {
+        act({action: 'scene', target: follow.scene, label: 'Scene: ' + follow.scene});
+      }
+    };
     drawStrip($('cameras'), cameraNames(), 'small', function (b, name) {
       var cam = follow.cameras.filter(function (c) { return c.name === name; })[0] || {};
-      b.classList.toggle('on-program', follow.showing === name);
+      b.classList.toggle('on-program', selected === name && (routed || program === follow.scene));
       b.classList.toggle('suggested', sug.indexOf(name) !== -1);
       var badge = b.querySelector('.badge');
-      var text = cam.picture === 'black' ? 'BLACK' : follow.showing === name ? 'UP' : '';
+      var text = cam.picture === 'black' ? 'BLACK' : selected === name ? 'SELECTED' : '';
       if (text && !badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); }
-      if (badge) { badge.textContent = text; badge.hidden = !text; badge.classList.toggle('dark', cam.picture === 'black'); }
+      if (badge) { badge.textContent = text; badge.hidden = !text; badge.classList.toggle('dark', cam.picture === 'black'); badge.classList.toggle('selected', cam.picture !== 'black'); }
       b.title = cam.shows || '';
     }, function (name) { act({ action: 'camera', target: name, label: 'Camera: ' + name }); });
   }
@@ -405,8 +444,17 @@
       if (s.source === 'model') { var tag = document.createElement('span'); tag.className = 'src'; tag.textContent = 'MODEL'; li.querySelector('.what').prepend(tag); }
       li.querySelector('.why').textContent = s.why;
       li.querySelector('.heard').textContent = s.heard ? '“' + s.heard + '”' : '';
-      li.querySelector('.go').textContent = (live ? 'Take' : 'Log only') + (i === 0 ? '  ⏎' : '');
-      li.querySelector('.go').disabled = live === null;
+      var dark = live && s.action === 'camera' && blackCamera(s.target);
+      var verb = !live ? 'Log only' : s.action === 'camera' ? 'Select camera'
+        : s.action === 'scene' ? (obs && obs.studio ? 'Preview' : 'Send to Program') : 'Take';
+      if (dark) {
+        li.querySelector('.why').textContent = 'No picture · Check the source in OBS or choose another camera.';
+        li.querySelector('.why').classList.add('warn');
+      } else if (s.action === 'camera' && health && health.follow && live) {
+        li.querySelector('.why').textContent = 'Changes the source in ' + health.follow.scene + '. If Program uses this scene, viewers see the change immediately.';
+      }
+      li.querySelector('.go').textContent = verb + (i === 0 && !dark ? '  ⏎' : '');
+      li.querySelector('.go').disabled = live === null || dark;
       li.querySelector('.go').addEventListener('click', function () { accept(s); });
       li.querySelector('.no').addEventListener('click', function () { dismiss(s); });
       ul.appendChild(li);
@@ -415,7 +463,12 @@
     drawScenes(); drawCameras();
   }
   function dismiss(s) { suggestions = suggestions.filter(function (x) { return x !== s; }); log('Let go: ' + s.label); drawSuggestions(); }
-  function accept(s) { suggestions = suggestions.filter(function (x) { return x !== s; }); drawSuggestions(); act(s, true); }
+  function accept(s) {
+    if (live && s.action === 'camera' && blackCamera(s.target)) { log('No picture from ' + s.target, 'err'); return; }
+    suggestions = suggestions.filter(function (x) { return x !== s; });
+    drawSuggestions();
+    act(s, true);
+  }
 
   // ---- doing ----
   function act(s, suggested) {
@@ -430,11 +483,16 @@
     }
     if (s.action === 'rundown.next') call = ask('POST', '/api/rundown', { command: 'rundown.next', itemId: from });
     else if (s.action === 'rundown.jump') call = ask('POST', '/api/rundown', { command: 'rundown.jump', itemId: from, to: s.target });
-    else if (s.action === 'camera') call = ask('POST', '/api/camera', { name: s.target });
+    else if (s.action === 'camera') {
+      if (blackCamera(s.target)) { log('No picture from ' + s.target + '. Check the source in OBS.', 'err'); return; }
+      var group = health && health.follow && health.follow.scene;
+      call = ask('POST', '/api/camera', { name: s.target });
+    }
     else if (s.action === 'safe') call = ask('POST', '/api/safe', { itemId: c ? c.itemId : null });
     else if (s.action === 'scene') {
       if (!obs || !obs.connected || typeof obs.studio !== 'boolean') { log('Waiting for OBS mode. Try again.', 'err'); return; }
-      call = ask('POST', '/api/scene', { name: s.target, expectedStudio: obs.studio });
+      var studio = obs.studio;
+      call = ask('POST', '/api/scene', { name: s.target, expectedStudio: studio });
     }
     else if (s.action === 'take') {
       var k = keys.filter(function (x) { return x.does === 'take'; })[0];
@@ -442,7 +500,11 @@
       call = ask('POST', '/api/press', { key: k.key, does: k.does, target: k.target || undefined });
     }
     call.then(function (a) {
-      if (a.status === 200) log('Took ' + label, 'done'); else log(label + ': ' + (a.data.error || 'refused (' + a.status + ')'), 'err');
+      if (a.status === 200) {
+        if (s.action === 'camera') log('Selected ' + s.target + ' in ' + (group || 'camera scene') + ' · Program scene unchanged', 'done');
+        else if (s.action === 'scene') log((studio ? 'Preview · ' : 'Program · ') + s.target, 'done');
+        else log('Took ' + label, 'done');
+      } else log(label + ': ' + (a.data.error || 'refused (' + a.status + ')'), 'err');
       if (a.status === 409 && a.data.mode) window.ShowtimeBar.refresh();   // another station changed the mode
       pollRundown(); pollHealth();
     }).catch(function () { log(label + ': the spine did not answer', 'err'); });
@@ -459,7 +521,7 @@
     var box = $('transcript');
     if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains('muted')) box.innerHTML = '';
     if (!interimEl) { interimEl = document.createElement('p'); box.appendChild(interimEl); }
-    interimEl.textContent = text;
+    interimEl.textContent = final ? text : text + ' …';
     interimEl.className = final ? '' : 'interim';
     if (final) {
       var cmd = !sample && Takes.command(text, context());

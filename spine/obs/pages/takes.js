@@ -129,6 +129,19 @@
     context = context || {};
     line = String(line || '').trim();
     if (!line) return [];
+    // A precise scene request should not also offer every camera sharing one word.
+    // These are suggestions only. Direct commands still require the wake word.
+    var phrase = tokens(line).join(' ').replace(/^(?:scene|go to|put up|preview) /, '');
+    var named = (context.scenes || []).filter(function (name) {
+      var entry = (context.calls || []).find(function (c) { return c.kind === 'scene' && c.name === name; });
+      var ways = entry ? [name, entry.call].concat(entry.say || []) : [name];
+      return phrase && ways.some(function (way) { return tokens(way).join(' ') === phrase; });
+    });
+    if (named.length === 1) {
+      var target = named[0];
+      return target === context.live ? [] : [{ key: 'scene:' + target, action: 'scene', target: target,
+        label: 'Scene: ' + target, why: 'Scene named', heard: quote(line), weight: 0.95 }];
+    }
     var out = [];
     CUES.forEach(function (cue) {
       if (!cue.re.test(line)) return;

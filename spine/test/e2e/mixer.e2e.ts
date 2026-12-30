@@ -314,7 +314,9 @@ for (const size of SIZES) {
     kit.levels({ state: "no-mixer" });
     await expect(page.locator("#status")).toHaveText('The mixer "Test mixer" was not found, or another program is using it. Plug it in. It is tried again every few seconds.');
     kit.levels({ state: "no-device" });
-    await expect(page.locator("#status")).toContainText("No mixer is named yet.");
+    await expect(page.locator("#status")).not.toContainText("not found");
+    await page.screenshot({ path: PROOF + "/unassigned-" + size.name + ".png", fullPage: true });
+    await expect(page.locator("#status")).toContainText("Mac settings → Mixer input");
     kit.levels({ state: "unsupported" });
     await expect(page.locator("#status")).toHaveText("Hearing the mixer works on macOS only so far, so no channel is shown.");
     await expect(page.locator("#channels .card")).toHaveCount(0);
