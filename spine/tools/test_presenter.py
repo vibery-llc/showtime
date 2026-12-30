@@ -429,6 +429,7 @@ def text_revisions(tmp):
           "a text edit cannot change a slide on screen")
     made.change({"command": "clear", "layer": "slide"})
     cleared = made.snapshot()
+    check(cleared["theme"] == before["theme"], "Clear slide keeps the active text background")
     cue = {"channel": 1, "note": 71, "velocity": 127}
     made.change(dict(target, command="cue.set", cue=cue))
     check(refused(lambda: made.change(edit), "cue"), "an edit cannot orphan a lighting cue")

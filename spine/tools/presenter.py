@@ -975,6 +975,7 @@ class Presenter:
         self._bible_text = {}    # id -> the translation's verses, read when first needed
         self.bibles = self._bible_list()   # [{id, name, abbreviation}]
         self.heard = []          # passages named in the transcript lately, newest first
+        self._cleared_text_theme = None
         self.cues_sent = []      # the last few cues, for the page
         self.midi_heard = None   # the last MIDI message heard, for learning
         if midi is not None:
@@ -1321,7 +1322,9 @@ class Presenter:
         if item and item["type"] == "song":
             source = self.songs.get(item["songId"]) or {}
             looks = self.settings.get("looks", [])
-        elif item and item["type"] == "text" and self.live["showing"]:
+        elif item and item["type"] == "text":
+            if not self.live["showing"]:
+                return self._cleared_text_theme or theme
             source, looks = item, self._text_looks()
         else:
             return theme
@@ -1390,6 +1393,7 @@ class Presenter:
         if entering or self.live["since"] is None:
             self.live["since"] = self.clock()
         chosen = slides[slide]
+        self._cleared_text_theme = None
         now = self.clock()
         self.live.update(itemId=item_id, slide=slide, showing=True, black=False, take=self.live.get("take", 0) + 1, at=now,
                          until=countdown_end(chosen["countdown"], now) if chosen.get("countdown") else None)
@@ -1516,8 +1520,13 @@ class Presenter:
 
     def _clear(self, layer):
         if layer == "all":
+            self._cleared_text_theme = None
             self.live.update(showing=False, media=None, black=True)
         elif layer == "slide":
+            # Hide the words, retaining the actual background even if the item is edited.
+            item = self._item(self.live["itemId"])
+            if self.live["showing"] and item and item["type"] == "text":
+                self._cleared_text_theme = dict(self._theme_for(item))
             self.live["showing"] = False
         elif layer == "media":
             self.live["media"] = None

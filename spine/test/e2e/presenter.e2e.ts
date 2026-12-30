@@ -1158,6 +1158,17 @@ test("text drafts preview, reorder and save themed slides without taking them li
   const out = await screen(page, base, (await state()).outputKey, "audience");
   await expect(out.locator("#words")).toHaveText("Welcome a stranger");
   await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#clearslide").click();
+  await expect(out.locator("#words")).toHaveClass(/off/);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)", {timeout:900});
+  await page.getByRole("button", {name:"Edit text"}).click();
+  await editor.getByLabel("Theme").selectOption("Paper");
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  expect((await state()).live.showing).toBe(false);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#grid .tile").first().click();
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(246, 240, 227)");
 });
 
 test("rundown workspace keeps setup behind controls and separates browsing from output", async ({page}) => {
