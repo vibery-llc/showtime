@@ -2,6 +2,28 @@ import XCTest
 @testable import Showtime
 
 final class ScreenRoutingTests: XCTestCase {
+    @MainActor func testOperatorMovingOntoActiveOutputDoesNotExposeDesktop() async throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var wall = Screens.Display(id: "wall", label: "Audience")
+        let screens = Screens(defaults: defaults) { [wall] }
+        screens.choose("audience", display: "wall")
+        wall.operatorPresent = true
+        await screens.refresh(token: nil)
+        XCTAssertNil(screens.blocked("audience", display: "wall", active: "wall"),
+                     "Keep the existing window in front of Presenter")
+        XCTAssertNotNil(screens.blocked("audience", display: "wall", active: nil))
+        XCTAssertNotNil(screens.blocked("audience", display: "wall", active: "other"))
+        wall.reserved = true
+        await screens.refresh(token: nil)
+        XCTAssertNotNil(screens.blocked("audience", display: "wall", active: "wall"))
+        screens.choose("audience", display: nil)
+        wall.reserved = false
+        screens.choose("stage", display: "wall")
+        XCTAssertNil(screens.chosen["stage"])
+    }
+
     @MainActor func testDisplayAssignmentsStayDistinct() async throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
