@@ -131,6 +131,7 @@ test("the presenter imports a song, runs it on the screens, and clears them", as
   await expect(page.locator("#liveframe")).toHaveAttribute("src", /screen=audience&muted=1#/);
 
   // an order the operator is still typing survives a redraw caused by someone else's change
+  await page.locator("#itemhead summary").click();
   await page.locator("#orderinput").click();
   await page.keyboard.type("V1 C");
   await page.request.post(`${base}/api/presenter`, { headers: { "X-Kit-Token": token }, data: { command: "message", text: "hello" } });
@@ -173,6 +174,7 @@ test("the presenter imports a song, runs it on the screens, and clears them", as
   await expect(page.locator("#midistate")).toContainText("MIDI is not available");
   await expect(lyrics.locator("#words span")).toContainText("Great is Thy faithfulness");
 
+  await page.locator("#production > summary").click();
   await page.locator("#message").fill("Two more minutes");
   await page.locator("#messageform button").first().click();
   await expect(stage.locator("#message")).toHaveText("Two more minutes");
@@ -224,6 +226,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await page.goto(`${base}/obs/pages/presenter.html#${token}`);
   await page.locator("#importsongs").setInputFiles(join(folder, "song.txt"));
   await page.getByRole("button", { name: "Add Great Is Thy Faithfulness to the service" }).click();
+  await page.locator("#itemhead summary").click();
   await page.locator("#orderinput").fill("V1 C V2 C");
   await page.locator("#orderinput").press("Enter");
   await expect(page.locator("#grid .tile")).toHaveCount(7);
@@ -287,6 +290,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await api({ command: "service.new", title: "" });
   await page.getByRole("button", { name: "Add Great Is Thy Faithfulness to the service" }).click();
   await expect(page.locator("#chips .chip")).toHaveCount(3);
+  await page.locator("#itemhead summary").click();
   await page.locator("#arrangementpick").selectOption("Christmas Eve");
   await expect(page.locator("#chips .chip")).toHaveText(["V2×", "V1×", "C×", "C×"]);
   await expect(page.locator("#grid .tile").nth(3)).toContainText("GREAT is Thy faithfulness");
@@ -345,6 +349,7 @@ test("a countdown, an announcement loop and lower thirds reach the screens, and 
   await page.locator("#texttitle").fill("Announcements");
   await page.locator("#textbody").fill("Coffee in the lobby\n\nKids check-in\n\nGroups start Jan 4");
   await page.locator("#textform button.primary").click();
+  await page.locator("#itemhead summary").click();
   await page.locator("#advanceinput").fill("1");
   await page.locator("#advanceinput").press("Tab");
   await page.locator("#loopinput").check();
@@ -743,6 +748,7 @@ test("confidence preserves ChordPro positions, transposes slash bass and keeps p
   const stage = await screen(page, base, state.outputKey, "stage");
   await expect(stage.locator("#now")).toContainText("Over");
   await expect(stage.locator("#now")).toContainText("D/F#");
+  await page.locator("#itemhead summary").click();
   await page.getByLabel("Key for this service").selectOption("A");
   await expect(stage.locator("#nowlabel")).toContainText("Key A");
   await expect(stage.locator("#now b")).toHaveText(["A", "E/G#"]);
@@ -807,6 +813,102 @@ for (const width of [1440, 375]) {
     await expect(tiles.first()).toContainText("Rock of Ages\n[Selah]", { useInnerText: true });
   });
 }
+
+test("a Bible passage shows two translations side by side, and a passage heard in the service is offered to add", async ({ page }) => {
+  const { base, token } = await start();
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const zefania = (name: string, abbr: string, v16: string, v17: string) => Buffer.from(
+    `<?xml version="1.0"?><XMLBIBLE biblename="${name}"><INFORMATION><identifier>${abbr}</identifier></INFORMATION>`
+    + `<BIBLEBOOK bnumber="43"><CHAPTER cnumber="3"><VERS vnumber="16">${v16}</VERS><VERS vnumber="17">${v17}</VERS></CHAPTER></BIBLEBOOK>`
+    + `<BIBLEBOOK bnumber="19"><CHAPTER cnumber="23"><VERS vnumber="1">The Lord is my shepherd.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`);
+  await page.locator("#addItems summary").click();
+  await page.locator("#addbible").click();
+  await expect(page.locator("#biblehint")).toContainText("no Bible on this computer");
+  await page.locator("#bibleimport").setInputFiles({ name: "first.xml", mimeType: "application/xml", buffer: zefania("First Test Bible", "FTB", "For God so loved the world.", "Not to judge, but to save.") });
+  await expect(page.locator("#biblefirst option")).toHaveCount(1);
+  await page.locator("#bibleimport").setInputFiles({ name: "second.xml", mimeType: "application/xml", buffer: zefania("Second Test Bible", "STB", "God loved the world this much.", "He came to save it.") });
+  await expect(page.locator("#biblesecond")).toHaveValue(/[0-9a-f]{12}/);
+  await page.locator("#bibleimport").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a Bible") });
+  await expect(page.locator("#bibleerror")).toContainText("Zefania");
+  await page.locator("#bibleref").fill("jn 3:16-17");
+  await page.locator("#bibleref").press("Enter");
+  await expect(page.locator("#bibledialog")).not.toBeVisible();
+  await expect(page.locator("#itemtitle")).toHaveText("John 3:16-17");
+  const tiles = page.locator("#grid .tile");
+  await expect(tiles).toHaveCount(2);
+  await expect(tiles.first().locator(".pic b")).toHaveText(["FTB", "STB"]);
+  await tiles.first().click();
+  const state = await (await page.request.get(base + "/api/presenter", { headers: { "X-Kit-Token": token } })).json();
+  const audience = await screen(page, base, state.outputKey, "audience");
+  await expect(audience.locator("#words")).toHaveClass(/parallel/);
+  await expect(audience.locator("#words > div")).toHaveCount(2);
+  await expect(audience.locator("#words > div").nth(1)).toContainText("God loved the world this much.");
+  await expect(audience.locator("#footer")).toHaveText("John 3:16-17 · FTB / STB");
+  const [left, right] = await audience.locator("#words > div").evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()));
+  expect(right.left).toBeGreaterThan(left.right);
+  await audience.waitForTimeout(400);
+  await audience.screenshot({ path: PROOF + "/bible-side-by-side.png" });
+  const lyrics = await screen(page, base, state.outputKey, "lyrics");
+  await expect(lyrics.locator("#words")).toHaveText("16 For God so loved the world.");
+  // While the words fade out they stay in their columns.
+  await page.request.post(base + "/api/presenter", { headers: { "X-Kit-Token": token }, data: { command: "clear" } });
+  await expect(audience.locator("#words")).toHaveClass(/off/);
+  const fading = await audience.locator("#words > div").evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()));
+  expect(fading[1].left).toBeGreaterThan(fading[0].right);
+
+  // The longest verses fit the stage screen on its first draw, with the clock line that comes with a live item.
+  const long = { name: "Long", abbreviation: "LNG", books: { Esther: { 8: { 9: "Then were the scribes called at that time. ".repeat(13) } } } };
+  const post = (data: object) => page.request.post(base + "/api/presenter", { headers: { "X-Kit-Token": token }, data });
+  const imported = await (await page.request.post(base + "/api/presenter/import?kind=bible&name=long.json", { headers: { "X-Kit-Token": token }, data: Buffer.from(JSON.stringify(long)) })).json();
+  const esther = (await (await post({ command: "service.add", type: "bible", ref: "Esther 8:9", bibles: [imported.made] })).json()).made;
+  await post({ command: "take", itemId: esther, slide: 0 });
+  const stage = await screen(page, base, state.outputKey, "stage");
+  await expect(stage.locator("#now")).toContainText("Then were the scribes");
+  expect(await stage.locator("#now").evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  await stage.close();
+  await post({ command: "take", itemId: state.service.items[0].id, slide: 0 });
+  await post({ command: "service.remove", id: esther });
+  await post({ command: "bible.remove", id: imported.made });
+
+  const heard = await page.request.post(base + "/api/presenter/heard", { headers: { "X-Kit-Token": token }, data: { text: "and now turn with me to Psalm twenty three" } });
+  expect((await heard.json()).passages).toEqual(["Psalm 23"]);
+  await expect(page.locator("#heard")).toBeVisible();
+  await expect(page.locator("#heard")).toContainText("Heard in the service");
+  await page.screenshot({ path: PROOF + "/bible-heard-1440.png" });
+  await audience.close(); await lyrics.close();
+  await expect(audience.isClosed()).toBeTruthy();
+  await page.getByRole("button", { name: "Add Psalm 23" }).click();
+  await expect(page.locator("#itemtitle")).toHaveText("Psalm 23");
+  await expect(page.locator("#heard")).toBeHidden();
+  await expect(page.locator("#service li")).toHaveCount(2);
+  const after = await (await page.request.get(base + "/api/presenter", { headers: { "X-Kit-Token": token } })).json();
+  expect(after.live.itemId).toBe(state.service.items[0].id);
+
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (await page.locator("#bibledialog").isVisible()) await page.locator("#bibleform button[value=cancel]").click();
+    await page.locator("#itemtitle").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${PROOF}/bible-item-${width}.png` });
+    await page.locator("#addItems summary").click();
+    await page.locator("#addbible").click();
+    await page.screenshot({ path: `${PROOF}/bible-dialog-${width}.png` });
+    for (const field of ["#biblefirst", "#biblesecond", "#bibleper"]) {
+      const inside = await page.locator(field).evaluate(e => e.getBoundingClientRect().right <= document.querySelector("#bibledialog")!.getBoundingClientRect().right);
+      expect(inside, `${field} fits the dialog at ${width}`).toBe(true);
+    }
+  }
+  // A Bible the service uses stays; one it does not use can be removed.
+  await page.locator("#bibleremove").click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.locator("#bibleerror")).toContainText("in the service");
+  await page.locator("#bibleimport").setInputFiles({ name: "third.xml", mimeType: "application/xml", buffer: zefania("Third Test Bible", "TTB", "Third.", "Third again.") });
+  await expect(page.locator("#biblefirst option")).toHaveCount(3);
+  await expect(page.locator("#bibleerror")).toBeEmpty();
+  await page.locator("#biblefirst").selectOption({ label: "Third Test Bible (TTB)" });
+  await page.locator("#bibleremove").click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.locator("#biblefirst option")).toHaveCount(2);
+});
 
 test("confidence rehearsal follows song keys across cues and clears them for notes", async ({ page }) => {
   const { base } = await start();
@@ -941,4 +1043,244 @@ test("service list prioritizes the running order and isolates edits from output"
   await page.locator("#addItems summary").click();
   await page.keyboard.press("F2");
   await expect.soft.poll(async () => (await state()).live.showing,{timeout:1200}).toBe(false);
+});
+
+// Native conversion smoke. Generate the two sample decks with test/sermon_decks.py on macOS.
+test("a revised PowerPoint replaces the sermon in place after confirmation", async ({ page }) => {
+  const decks = process.env.SHOWTIME_TEST_DECKS;
+  test.skip(!decks, "Requires the real PowerPoint converter and sample files");
+  test.setTimeout(300_000);
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await expect(page.locator("#library")).toContainText("No songs yet");
+  const state = async () => (await page.request.get(`${base}/api/presenter`, { headers: { "X-Kit-Token": token } })).json();
+  await page.locator("#addItems summary").click();
+  const addPicker = page.waitForEvent("filechooser");
+  await page.locator("#addpptxbutton").press("Space");
+  await (await addPicker).setFiles(join(decks!, "Light for the Road.pptx"));
+  await expect(page.locator("#grid img")).toHaveCount(2, { timeout: 125_000 });
+  const initial = (await state()).service.items[0];
+  await expect(page.locator("#itemtitle")).toHaveText("Light for the Road");
+  await page.locator("#grid img").evaluateAll(images => Promise.all(images.map(i => (i as HTMLImageElement).decode())));
+  await page.screenshot({ path: `${PROOF}/sermon.png` });
+  const update = page.getByRole("button", { name: "Update PowerPoint" });
+  await expect(update).toBeVisible();
+  async function replace() {
+    const picker = page.waitForEvent("filechooser", { timeout: 3000 }).catch(() => null);
+    await update.press("Space");
+    const chooser = await picker;
+    expect((await state()).live.showing).toBe(false);
+    expect(chooser).not.toBeNull();
+    await chooser!.setFiles(join(decks!, "Revision.pptx"));
+    await expect(page.locator("#asktext")).toContainText("Revision.pptx");
+  }
+  await replace();
+  await page.locator("#askdialog button[value=cancel]").click();
+  expect((await state()).service.items).toEqual([initial]);
+  const other = await page.context().newPage();
+  await other.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await other.locator("#grid .tile .cue").first().click();
+  await replace();
+  await page.locator("#askyes").press("Space");
+  await expect(page.locator("#grid img")).toHaveCount(3, { timeout: 125_000 });
+  const revised = await state();
+  expect(revised.service.items).toHaveLength(1);
+  expect(revised.service.items[0]).toMatchObject({ id: initial.id, title: initial.title });
+  expect(revised.service.items[0].slides[2].notes).toContain("Walk together");
+  expect(revised.live.showing).toBe(false);
+  await other.locator("#cueform button.primary").click();
+  await expect(other.locator("#cueerror")).toContainText("changed");
+  expect((await state()).service.items).toEqual(revised.service.items);
+  await other.close();
+  await page.locator("#grid img").evaluateAll(images => Promise.all(images.map(i => (i as HTMLImageElement).decode())));
+  await page.screenshot({ path: `${PROOF}/sermon-updated.png` });
+  await page.locator("#grid .tile").first().click();
+  await expect(update).toBeDisabled();
+  await expect(page.frameLocator("#liveframe").locator("#front")).toHaveCSS("opacity", "1");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator("#itemtitle")).toHaveText(initial.title);
+  await page.screenshot({ path: `${PROOF}/sermon-mobile.png`, fullPage: true });
+});
+
+test("text drafts preview, reorder and save themed slides without taking them live", async ({ page }) => {
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await expect(page.locator("#library")).toContainText("No songs yet");
+  await page.locator("#addItems summary").click();
+  await page.locator("#addtext").click();
+  const editor = page.locator("#textdialog");
+  const body = editor.locator("#textbody");
+  const action = (name: string) => editor.getByRole("button", { name, exact: true });
+  await editor.locator("#texttitle").fill("A wider table");
+  await body.fill("First");
+  await body.press("End");
+  await body.press("Enter");
+  await body.press("Enter");
+  await body.pressSequentially("Second");
+  await expect(body).toHaveValue("Second", { timeout: 700 });
+  await action("Delete slide").click();
+  await body.fill("Make room for a stranger\n\nListen before you speak");
+  await expect(editor).toContainText("Slide 1 of 2", { timeout: 1500 });
+  await editor.getByLabel("Theme").selectOption("Twilight");
+  await expect(editor.locator("#textpreview")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await action("Duplicate").click();
+  await body.fill("Who will you invite?");
+  await action("Move later").click();
+  await expect(editor).toContainText("Slide 3 of 3");
+  await action("Insert slide").click();
+  await body.fill("Extra");
+  await action("Delete slide").click();
+  await expect(body).toHaveValue("Who will you invite?");
+  await action("Previous slide").click();
+  await expect(body).toHaveValue("Listen before you speak");
+  await page.screenshot({ path: PROOF + "/text-editor.png" });
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  await expect(page.locator("#grid .tile .pic")).toHaveText(["Make room for a stranger", "Listen before you speak", "Who will you invite?"]);
+  const state = async () => (await page.request.get(`${base}/api/presenter`, { headers: { "X-Kit-Token": token } })).json();
+  expect((await state()).live.showing).toBe(false);
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await expect(editor.getByLabel("Theme")).toHaveValue("Twilight");
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await body.fill("Discard this draft");
+  await action("Cancel").click();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Make room for a stranger");
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await body.fill("Welcome a stranger");
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Welcome a stranger");
+  await page.locator("#grid .tile").first().click();
+  await expect.poll(async () => (await state()).live.showing).toBe(true);
+  const out = await screen(page, base, (await state()).outputKey, "audience");
+  await expect(out.locator("#words")).toHaveText("Welcome a stranger");
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#clearslide").click();
+  await expect(out.locator("#words")).toHaveClass(/off/);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)", {timeout:900});
+  await page.getByRole("button", {name:"Edit text"}).click();
+  await editor.getByLabel("Theme").selectOption("Paper");
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  expect((await state()).live.showing).toBe(false);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#grid .tile").first().click();
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(246, 240, 227)");
+});
+
+test("rundown workspace keeps setup behind controls and separates browsing from output", async ({page}) => {
+  const {base, token} = await start();
+  const headers = {"X-Kit-Token": token};
+  const api = base + "/api/presenter";
+  const live = async () => (await (await page.request.get(api, {headers})).json()).live;
+  for (const [title, text] of [
+    ["Welcome", "Sunday morning"], ["Morning light", "Light spills over the hills\nA new day begins\n\nWe carry the morning\nWherever we go"],
+    ["Announcements", "This week"], ["A wider table", "A wider table\n\n01\nMake room for a stranger\n\n02\nListen before you speak\n\nWho will you invite this week?"], ["Closing", "Until next week"]
+  ]) {
+    expect((await page.request.post(api, {headers, data:{command:"service.add",type:"text",title,text,look:title==="A wider table" ? "Terracotta" : "Twilight"}})).ok()).toBeTruthy();
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const rows = page.locator("#service .browse");
+  await rows.nth(1).click();
+  await page.locator("#grid .tile").first().click();
+  await expect(page.frameLocator("#liveframe").locator("#words")).toHaveCSS("opacity","1");
+  const before = await live();
+  await rows.nth(3).click();
+  await expect(page.locator("#grid .tile")).toHaveCount(4);
+  await page.screenshot({path:PROOF+"/workspace-live.png"});
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:PROOF+"/workspace-phone.png"});
+  await page.setViewportSize({width:1440,height:900});
+  await expect(page.locator("#message")).toBeHidden({timeout:900});
+  await expect(page.locator("#advanceinput")).toBeHidden();
+  await expect(page.getByRole("region",{name:"Storyboard"})).toContainText("Make room");
+  await page.getByText("Production tools",{exact:true}).press("Space");
+  await expect(page.locator("#message")).toBeVisible();
+  await page.getByText("Slide options",{exact:true}).press("Space");
+  await expect(page.locator("#advanceinput")).toBeVisible();
+  expect(await live()).toEqual(before);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator("#grid .tile").last().scrollIntoViewIfNeeded();
+  await expect(page.locator("#next")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("a text draft survives a rejected edit and is read-only while saving", async ({ page }) => {
+  const { base, token } = await start();
+  const send = async (data: object) => (await page.request.post(`${base}/api/presenter`, { headers: { "X-Kit-Token": token }, data })).json();
+  const initial = await send({ command: "service.add", type: "text", title: "Notices", text: "Sunday" });
+  const item = initial.service.items[0];
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await page.locator("#service li").first().click();
+  await page.getByRole("button", { name: "Edit text" }).click();
+  const body = page.locator("#textbody");
+  await body.fill("Monday");
+  await send({ command: "service.update", id: item.id, textVersion: item.textVersion, text: "Tuesday" });
+  let resume!: () => void;
+  const pending = new Promise<void>(resolve => { resume = resolve; });
+  await page.route("**/api/presenter", async route => {
+    if (route.request().method() === "POST") await pending;
+    await route.continue();
+  });
+  await page.locator("#textsave").click();
+  try {
+    await expect(body).toBeDisabled({ timeout: 1000 });
+    await page.keyboard.press("Escape");
+    await expect(body).toBeVisible();
+  } finally {
+    resume();
+  }
+  await expect(page.locator("#texterror")).toContainText("Reopen");
+  await expect(body).toBeEnabled();
+  await expect(body).toHaveValue("Monday");
+  await page.locator("#textcancel").click();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Tuesday");
+});
+
+test("a stage message leaves keyboard focus on slide options, with active editing locked", async ({page}) => {
+  const {base, token} = await start();
+  const send = (data: object) => page.request.post(base + "/api/presenter", {headers:{"X-Kit-Token":token},data});
+  await send({command:"service.add",type:"text",text:"First\n\nSecond"});
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await page.locator("#grid .tile").first().click();
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+  await expect.soft(page.getByRole("button",{name:"Edit text"})).toBeDisabled({timeout:600});
+  await page.locator("#itemhead summary").focus();
+  await send({command:"message",text:"Hello"});
+  await expect(page.locator("#message")).toHaveValue("Hello");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#advanceinput")).toBeVisible({timeout:800});
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+});
+
+test("Space advances after pointer transport use and preview warns about background media", async ({page}) => {
+  const {base, token} = await start();
+  await page.request.post(base + "/api/presenter", {
+    headers:{"X-Kit-Token":token}, data:{command:"service.add",type:"text",text:"First\n\nSecond\n\nThird"}
+  });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const tiles = page.locator("#grid .tile");
+  await tiles.last().click();
+  await expect(tiles.last()).toHaveClass(/onair/);
+  await page.locator("#back2").click();
+  await expect(tiles.nth(1)).toHaveClass(/onair/);
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.last()).toHaveClass(/onair/,{timeout:800});
+  await tiles.first().click();
+  await expect(tiles.first()).toHaveClass(/onair/);
+  await page.locator("#clearslide").click();
+  await expect(page.locator("#livelabel")).toHaveText("Slide cleared");
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.nth(1)).toHaveClass(/onair/,{timeout:800});
+  await page.locator("#clearslide").click();
+  await page.locator("#backgroundfile").setInputFiles({
+    name:"wall.png",mimeType:"image/png",buffer:await page.screenshot()
+  });
+  await expect(page.locator("#backgrounds")).not.toHaveValue("");
+  await page.getByRole("button",{name:"Edit text"}).click();
+  await expect(page.getByText(/Background media replaces/)).toBeVisible({timeout:900});
 });

@@ -40,6 +40,9 @@
   #words.top { align-content: start }
   #words.bottom { align-content: end; padding-bottom: 9vh }
   #words.shadow { text-shadow: 0 .06em .18em rgba(0,0,0,.85) }
+  /* a Bible passage in two translations, side by side */
+  #words.parallel { grid-template-columns: 1fr 1fr; column-gap: 5vw; text-align: left; align-items: start }
+  #words.parallel b { display: block; font-size: .42em; letter-spacing: .1em; opacity: .7; margin-bottom: .35em }
   #footer { position: fixed; left: 0; right: 0; bottom: 1.6vh; text-align: center; font-size: 1.7vh; opacity: .8; padding: 0 4vw;
             transition: opacity .25s ease; text-shadow: 0 1px 3px #000 }
   #footer.off { opacity: 0 }
@@ -160,19 +163,29 @@
     var counting = live.slide && live.slide.until ? live.slide.until : null;
     var text = live.slide && live.slide.text && !lower ? live.slide.text : '';
     if (theme.uppercase) text = text.toUpperCase();
-    var look = [text, theme, screen, counting];
+    var parallel = !band && !lower && live.slide && live.slide.parallel ? live.slide.parallel : null;
+    var look = [text, theme, screen, counting, parallel];
     if (!same(look, shown.words)) {
       shown.words = look;
-      words.className = 'layer ' + (theme.position || 'center') + (theme.shadow ? ' shadow' : '') + (text || counting ? '' : ' off');
-      words.style.color = theme.color;
-      if (screen === 'audience') words.style.fontFamily = theme.font;
-      if (text || counting) {
+      if (!text && !counting) words.classList.add('off');   // the old words keep their layout while they fade
+      else {
+        words.className = 'layer ' + (theme.position || 'center') + (theme.shadow ? ' shadow' : '') + (parallel ? ' parallel' : '');
+        words.style.color = theme.color;
+        if (screen === 'audience') words.style.fontFamily = theme.font;
         if (band) {
           var span = document.createElement('span');
           span.textContent = text;
           span.style.background = screen === 'key' ? matte(theme.band) : theme.band;
           if (counting) { var c = document.createElement('span'); c.className = 'count'; span.appendChild(c); }
           words.replaceChildren(span);
+        } else if (parallel) {
+          words.replaceChildren();
+          parallel.forEach(function (p) {
+            var col = document.createElement('div'), name = document.createElement('b');
+            name.textContent = p.name;
+            col.append(name, document.createTextNode(theme.uppercase ? p.text.toUpperCase() : p.text));
+            words.appendChild(col);
+          });
         } else {
           words.textContent = text;
           if (counting) { var d = document.createElement('div'); d.className = 'count'; words.appendChild(d); }
@@ -258,7 +271,8 @@
   function draw(live) {
     last = live;
     if (typeof live.now === 'number') skew = live.now * 1000 - Date.now();
-    if (screen === 'stage') stage(live); else audience(live);
+    if (screen === 'stage') { tick(); stage(live); }   // the clock's lines first: the words fit what is left
+    else audience(live);
     tick();
   }
 

@@ -405,6 +405,123 @@ class Spine:
         return self.inner.ask(method, path, body, token=token, headers=headers)
 
 
+def text_revisions(tmp):
+    """The editor and an older volunteer tab share the same service."""
+    made = P.Presenter(tmp, clock=lambda: 60)
+    made.change({"command": "service.add", "type": "text", "text": "Welcome"})
+    initial = made.change({"command": "service.add", "type": "text", "title": "Sunday",
+                           "text": "First\n\nSecond", "look": "Twilight"})
+    item = initial["service"]["items"][1]
+    version = item.get("textVersion", "legacy")
+    target = {"itemId": item["id"], "slide": 1, "textVersion": version}
+    edit = {"command": "service.update", "id": item["id"], "textVersion": version,
+            "title": "Revised", "text": "Updated\n\nDetails", "look": "Paper"}
+    check(len(initial.get("textLooks", [])) >= 4 and item.get("look") == "Twilight",
+          "a fresh service offers text themes and remembers the one chosen on add")
+    check(refused(lambda: made.change(dict(edit, text="A\n\nB", look="Missing"))), "an unknown text theme is refused")
+    check(refused(lambda: made.change(dict(edit, style="corner"))), "an invalid text style is refused")
+    check(made.state()["service"] == initial["service"], "a failed edit does not partially change the item")
+    made = P.Presenter(tmp, clock=lambda: 60)
+    made.change(dict(target, command="take"))
+    before = made.snapshot()
+    check(before["theme"]["background"] == "#182641", "the audience gets the text item's own theme")
+    check(refused(lambda: made.change(edit), "clear") and made.snapshot() == before,
+          "a text edit cannot change a slide on screen")
+    made.change({"command": "clear", "layer": "slide"})
+    cleared = made.snapshot()
+    check(cleared["theme"] == before["theme"], "Clear slide keeps the active text background")
+    cue = {"channel": 1, "note": 71, "velocity": 127}
+    made.change(dict(target, command="cue.set", cue=cue))
+    check(refused(lambda: made.change(edit), "cue"), "an edit cannot orphan a lighting cue")
+    made.change(dict(target, command="cue.set", cue=None))
+    saved = made.change(edit)["service"]["items"][1]
+    check(saved.get("textVersion", "legacy") != version and saved.get("look") == "Paper",
+          "a revision saves the changed look and rotates the text version")
+    check(made.snapshot()["slide"] is None and (made.snapshot()["next"] or {}).get("text") == "Updated",
+          "a cleared text revision stays off screen and resumes on its first slide")
+    check(made.snapshot()["theme"] == cleared["theme"], "saving a new look cannot recolor a cleared screen")
+    stale = dict(target, slide=0)
+    for action in [edit, dict(stale, command="take"), dict(stale, command="cue.set", cue=cue),
+                   {"command": "take", "itemId": item["id"], "slide": 0}]:
+        check(refused(lambda: made.change(action), "text changed"), "old tab refused for " + action["command"])
+    restored = P.Presenter(tmp)
+    check(restored.state()["service"]["items"][1] == saved, "the revised text item survives restart")
+    restored.change({"command": "settings.save", "settings": {"looks": [{"name": "Custom", "color": "#abcdef"}]}})
+    changed = restored.change(dict(edit, textVersion=saved.get("textVersion"), look="Custom"))
+    updated = changed["service"]["items"][1]
+    restored.change(dict(stale, command="take", textVersion=updated.get("textVersion")))
+    check(restored.snapshot()["theme"]["color"] == "#abcdef", "a custom look can also style a text item")
+    restored.change({"command": "take", "itemId": initial["service"]["items"][0]["id"], "slide": 0})
+    check(restored.snapshot()["theme"] == restored.settings["theme"], "an unstyled item keeps the service theme")
+    check(refused(lambda: restored.change({"command": "service.remove", "id": item["id"], "textVersion": version}), "text changed"),
+          "an old delete confirmation cannot remove revised slides")
+
+
+def replace_powerpoint(tmp):
+    """Exercise the actual import handler. Stub only native slide rendering for cross-platform runs."""
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    import spine
+
+    made = P.Presenter(Path(tmp) / "sermon", None, clock=lambda: 60)
+    server = SimpleNamespace(presenter=made, presenter_import=threading.Lock())
+
+    def upload(query="", render=None):
+        request = SimpleNamespace(path="/api/presenter/import?kind=pptx&name=Talk.pptx" + query,
+                                  server=server, rfile=io.BytesIO(b"deck"), headers={"Content-Length": "4"},
+                                  _json=lambda status, body: (status, body))
+        with patch.object(spine.presentations, "render_powerpoint", side_effect=render or revision):
+            return spine.Handler._presenter_import(request)
+
+    def revision(data):
+        return [("Slide 1", "", "Revised notes", b"updated")]
+
+    _, first = upload(render=lambda data: [("Slide 1", "", "First notes", b"before"), ("Slide 2", "", "", b"last")])
+    target = first["made"]
+    version = first["service"]["items"][0]["deckVersion"]
+    update = "&replace=" + target + "&version=" + version
+    welcome = made.change({"command": "service.add", "type": "text", "text": "Welcome"})["made"]
+    made.change({"command": "service.move", "id": welcome, "to": 0})
+    made.change({"command": "service.update", "id": target, "title": "Sunday sermon", "advance": 12})
+    made.change({"command": "take", "itemId": target, "deckVersion": version, "slide": 1})
+    before = made.snapshot()
+    check(upload(update)[0] == 400 and made.snapshot() == before, "a live deck cannot be replaced")
+    made.change({"command": "clear", "layer": "all"})
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": {"channel": 1, "note": 60, "velocity": 127}})
+    check(upload(update)[0] == 400, "never guess where an existing slide cue belongs in a revision")
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": None})
+    check(upload("&replace=" + welcome)[0] == 400 and upload("&replace=")[0] == 400, "invalid replacements cannot append")
+    status, answer = upload(update)
+    items = made.state()["service"]["items"]
+    check(status == 200 and answer["made"] == target and [item["id"] for item in items] == [welcome, target],
+          "a revised PowerPoint keeps the same item and position instead of appending another deck")
+    check(items[1]["title"] == "Sunday sermon" and items[1]["advance"] == 12 and
+          [s["notes"] for s in items[1]["slides"]] == ["Revised notes"], "replace slides and notes but preserve title and timing")
+    check(made.snapshot()["slide"] is None and made.live["slide"] is None, "a cleared deck stays clear without a stale cursor")
+    check(upload(update)[0] == 400, "a stale editor cannot overwrite a newer revision")
+    check(made.snapshot()["next"]["image"] == items[1]["slides"][0]["image"], "the next preview stays with the revised sermon")
+    slide = {"itemId": target, "slide": 0}
+    current = dict(slide, deckVersion=items[1]["deckVersion"])
+    cue = {"channel": 1, "note": 62, "velocity": 127}
+    for old in (dict(slide, deckVersion=version), slide):
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=cue)), "changed"),
+              "a stale cue editor cannot add a cue to the replacement")
+        made.change(dict(current, command="cue.set", cue=cue))
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=None)), "changed")
+              and made.state()["service"]["items"][1]["slides"][0].get("cue") == cue,
+              "a stale cue editor cannot remove a new cue")
+        made.change(dict(current, command="cue.set", cue=None))
+        check(refused(lambda: made.change(dict(old, command="take")), "changed") and not made.live["showing"],
+              "a stale tile cannot take a replacement slide live")
+    made.change({"command": "next"})
+    check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
+    check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")
+    made.change({"command": "clear"})
+    check(refused(lambda: made.change({"command": "service.remove", "id": target, "deckVersion": version}), "changed"),
+          "an old delete confirmation cannot remove a revised PowerPoint")
+
+
 def through_spine(tmp):
     import test_spine
     spine = Spine(tmp)
@@ -445,9 +562,19 @@ def through_spine(tmp):
         check(response.status == 206 and response.read() == b"NG f" and response.getheader("Content-Range").endswith("/17"),
               "media answers byte ranges, so a video can seek and loop")
         connection.close()
+        import test_bible
+        status, answer = spine.ask("POST", "/api/presenter/import?kind=bible&name=teb.xml", raw=test_bible.ZEFANIA.encode())
+        check(status == 200 and answer["bibles"][0]["abbreviation"] == "TEB", "a Bible is imported through the spine")
+        status, answer = spine.ask("POST", "/api/presenter/heard", {"text": "my private words, then John three sixteen"})
+        check(status == 200 and answer["passages"] == ["John 3:16"], "a transcript line is read for passages through the spine")
+        check(spine.ask("POST", "/api/presenter/heard", {"text": "John 3:16"}, token=False)[0] == 401, "and that needs the pairing token")
+        check(spine.ask("POST", "/api/presenter/heard", {"text": 5})[0] == 400, "a line that is not text is refused")
+        check(spine.ask("GET", "/api/presenter")[1]["heard"][0]["ref"] == "John 3:16", "the operator's page sees the passage heard")
         for page in ("presenter.html", "presenter.js", "presenter-output.html"):
             check(spine.ask("GET", f"/obs/pages/{page}", token=False)[0] == 200, f"the spine serves {page}")
         journal = [json.loads(line) for line in spine.inner.journal.read_text(encoding="utf-8").splitlines()]
+        kept = [f for f in Path(spine.inner.folder).rglob("*") if f.is_file() and b"private words" in f.read_bytes()]
+        check(kept == [] and "three sixteen" not in json.dumps(journal), f"a transcript line is written to no file, the journal included: {kept}")
         actions = [entry["action"] for entry in journal]
         check("presenter.change" in actions and "presenter.import" in actions, "presenter actions are written to the journal")
         check(all(entry["asked"] == {"bytes": len(SONGSELECT.encode("utf-8"))} or entry["action"] != "presenter.import" or "bytes" in entry["asked"]
@@ -934,6 +1061,118 @@ def bracketed_words(tmp):
     check([s["text"] for s in plain["sections"]] == ["Sing [Selah] now\n[Selah]\nTwo"], "plain text keeps bracketed words too")
 
 
+def bibles(tmp):
+    import test_bible
+    made = P.Presenter(Path(tmp) / "bibles", None)
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": []}), "Choose one Bible"),
+          "a passage needs a Bible on this computer")
+    teb = made.import_bible("teb.xml", test_bible.ZEFANIA.encode())
+    otb = made.import_bible("otb.xml", test_bible.OSIS_DOC.encode())
+    state = made.state()
+    check([b["abbreviation"] for b in state["bibles"]] == ["TEB", "OTB"], "imported Bibles are listed by name and abbreviation")
+    check(refused(lambda: made.import_bible("x.txt", b"words"), "Zefania"), "a file that is not a Bible is refused with the formats it can be")
+    one = made.change({"command": "service.add", "type": "bible", "ref": "jn 3:16-17", "bibles": [teb]})["made"]
+    item = made._item(one)
+    slides = made._slides(item)
+    check(item["title"] == "John 3:16-17" and len(slides) == 1 and slides[0]["text"] == "16 For God so loved the world. 17 Not to judge, but to save.",
+          "a passage in one translation shows two verses on a slide, with their numbers")
+    check(slides[0]["footer"] == "John 3:16-17 · TEB" and "parallel" not in slides[0], "its footer names the passage and the translation")
+    two = made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-17", "bibles": [teb, otb]})["made"]
+    slides = made._slides(made._item(two))
+    check([s["label"] for s in slides] == ["John 3:16", "John 3:17"], "two translations show one verse a slide")
+    check(slides[0]["parallel"] == [{"name": "TEB", "text": "16 For God so loved the world."}, {"name": "OTB", "text": "16 God loved the world."}],
+          "each slide carries both translations side by side")
+    made.change({"command": "take", "itemId": two, "slide": 0})
+    shown = made.snapshot()["slide"]
+    check(shown["parallel"][1]["name"] == "OTB" and shown["footer"] == "John 3:16-17 · TEB / OTB", "the screens get both translations and the footer")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Romans 8:28", "bibles": [teb]}), "not in Test English Bible"),
+          "a passage the translation lacks is refused, naming the translation")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": [teb, teb]}), "Choose one Bible"),
+          "the same translation twice is refused")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Hezekiah 1:1", "bibles": [teb]}), "not a passage"),
+          "a passage SHOWTIME cannot read is refused")
+    psalm = made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb], "perSlide": 1})["made"]
+    check(len(made._slides(made._item(psalm))) == 2, "a whole chapter is every verse, and verses per slide can be chosen")
+
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-40", "bibles": [teb]}), "ends at verse 17"),
+          "a passage that runs past its chapter is refused, naming the last verse")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb, otb]}), "not in Other Test Bible"),
+          "a passage the second translation lacks is refused, naming it")
+    gap = made.import_bible("gap.json", json.dumps({"name": "Gap", "abbreviation": "GAP", "books": {"John": {"3": {"17": "Seventeen.", "18": "Eighteen."}}}}).encode())
+    uneven = made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-18", "bibles": [gap, teb]})["made"]
+    check([(s["label"], s["text"], [p["name"] for p in s.get("parallel", [])]) for s in made._slides(made._item(uneven))]
+          == [("John 3:16", "16 For God so loved the world.", ["TEB"]), ("John 3:17", "17 Seventeen.", ["GAP", "TEB"]), ("John 3:18", "18 Eighteen.", ["GAP"])],
+          "a verse only one translation has is shown alone, under its name")
+    both = made.import_bible("both.json", json.dumps({"name": "Gap", "abbreviation": "GAP", "books": {"John": {"3": {"17-18": "Joined."}}}}).encode())
+    check(made.bibles[-1]["abbreviation"] == "GAP2", "a second Bible with the same abbreviation gets a number")
+    joined = made._item(made.change({"command": "service.add", "type": "bible", "ref": "John 3:18", "bibles": [both]})["made"])
+    check([(s["label"], s["text"]) for s in made._slides(joined)] == [("John 3:17-18", "17-18 Joined.")], "joined verses are shown and numbered together")
+    paired = made._item(made.change({"command": "service.add", "type": "bible", "ref": "John 3:17-18", "bibles": [both, gap]})["made"])
+    check([(s["label"], s["parallel"]) for s in made._slides(paired)] == [
+        ("John 3:17-18", [{"name": "GAP2", "text": "17-18 Joined."}, {"name": "GAP", "text": "17 Seventeen. 18 Eighteen."}])],
+        "parallel slides align a joined range with the other translation's separate verses")
+    for single in ("John 3:17", "John 3:18"):
+        partial = made._slides(dict(paired, ref=single))
+        check(partial == made._slides(paired) and partial[0]["footer"] == "John 3:17-18 · GAP2 / GAP",
+              f"the full joined range appears in both columns and the footer for {single}")
+    check(made._slides(joined)[0]["footer"] == "John 3:17-18 · GAP2", "a joined verse expands the single edition footer too")
+    bridge = made.import_bible("bridge.json", json.dumps({"name": "Bridge", "abbreviation": "BR",
+                              "books": {"John": {"3": {"16-17": "Earlier."}}}}).encode())
+    try:
+        chained = made.change({"command": "service.add", "type": "bible", "ref": "John 3:18", "bibles": [bridge, both]})["made"]
+    except P.PresenterError:
+        check(False, "a joined range brings in a second overlapping range before translation validation")
+    else:
+        slide = made._slides(made._item(chained))[0]
+        check(slide["footer"] == "John 3:16-18 · BR / GAP2" and len(slide["parallel"]) == 2,
+              "a joined range brings in a second overlapping range before translation validation")
+        made.change({"command": "service.remove", "id": chained})
+    made.change({"command": "bible.remove", "id": bridge})
+    made.change({"command": "service.remove", "id": paired["id"]})
+    made.change({"command": "service.remove", "id": joined["id"]})
+    made.change({"command": "bible.remove", "id": both})
+    for odd in ([[teb]], [{}], [None], "x"):
+        check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": odd}), "Choose one Bible"), f"Bibles sent as {odd} are refused")
+    check(refused(lambda: made.change({"command": "bible.remove", "id": gap}), "in the service"), "a Bible the service uses is not removed")
+    made.change({"command": "service.remove", "id": uneven})
+    made.change({"command": "bible.remove", "id": gap})
+    check([b["id"] for b in made.state()["bibles"]] == [teb, otb] and not (made.folder / "bibles" / f"{gap}.json").exists(), "a Bible can be removed, its file too")
+    check(refused(lambda: made.change({"command": "bible.remove", "id": gap}), "no longer"), "removing it twice says so")
+
+    rev = made.rev
+    check(made.hear("John 45:16") == [] and made.hear("Romans 8:28") == [] and made.rev == rev, "a passage none of the Bibles here has is not offered")
+    check(made.hear("and the band played on") == [] and made.rev == rev, "a line with no passage changes nothing")
+    check(made.hear("turn with me to John chapter three verse sixteen") == ["John 3:16"], "a passage in a transcript line is heard")
+    check(made.hear("and now Psalm 23") == [], "a passage already in the service is not offered")
+    made.change({"command": "service.remove", "id": psalm})
+    made.hear("Psalm twenty three")
+    made.hear("John 3:16 again")
+    heard = made.state()["heard"]
+    check([h["ref"] for h in heard] == ["John 3:16", "Psalm 23"], "heard passages are listed newest first, each once")
+    check(made.snapshot()["slide"]["parallel"][0]["text"].startswith("16 For God"), "hearing a passage never changes what is on screen")
+    made.change({"command": "heard.dismiss", "ref": "John 3:16"})
+    check([h["ref"] for h in made.state()["heard"]] == ["Psalm 23"], "an offer turned down is gone from every page")
+    psalm = made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb]})["made"]
+    check(made.state()["heard"] == [], "an offer that was added is no longer offered")
+    made.change({"command": "service.remove", "id": psalm})
+    made.hear("Psalm twenty three")
+    fresh = P.Presenter(Path(tmp) / "fresh", None)
+    fresh.hear("Psalm twenty three")
+    fresh.change({"command": "service.new", "title": "Next"})
+    check(fresh.state()["heard"] == [], "a new service starts with no offers")
+    again = P.Presenter(Path(tmp) / "bibles", None)
+    check([b["id"] for b in again.state()["bibles"]] == [teb, otb] and len(again._slides(again._item(two))) == 2,
+          "Bibles and passages are still there after a restart")
+    listed = (again.folder / "bibles.json").read_text()
+    (again.folder / "bibles.json").write_text("{damaged")
+    check({b["abbreviation"] for b in P.Presenter(Path(tmp) / "bibles", None).state()["bibles"]} == {"TEB", "OTB"}, "a damaged list of Bibles is made again from their files")
+    (again.folder / "bibles.json").write_text(listed)
+    (again.folder / "bibles" / f"{teb}.json").write_text("{damaged")
+    damaged = P.Presenter(Path(tmp) / "bibles", None)
+    check(damaged.state()["service"]["items"] and damaged._slides(damaged._item(one)) == [], "a damaged Bible file leaves the rest of the Presenter working")
+    check(refused(lambda: damaged.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": [teb]}), "Import it again"), "and adding from it says what to do")
+
+
 def midi_ports():
     ports = [(1, "Tracks Backup"), (2, "Tracks"), (3, "Network lightkey")]
     check(chosen_ports("Tracks", ports) == [(2, "Tracks")], "an exact port name picks only that port, not one whose name holds it")
@@ -1039,15 +1278,20 @@ def sunday_items(tmp):
     # lower thirds
     shown = made.snapshot()["slide"]
     check(shown["lower"] is True and shown["text"] == "Ana Ruiz\nBaptized today", "a lower-third slide reaches the screens marked as one")
-    made.change({"command": "service.update", "id": names, "style": "full"})
-    check(not made.snapshot()["slide"]["lower"], "the same text can fill the screen again")
+    style = {"command": "service.update", "id": names, "style": "full"}
+    check(refused(lambda: made.change(style), "clear"), "a style change cannot interrupt live output")
+    made.change({"command": "clear"})
     check(refused(lambda: made.change({"command": "service.update", "id": names, "style": "corner"}), "lower third"), "an unknown text style is refused")
+
+    revised = made.change(style)["service"]["items"][-1]
+    made.change({"command": "take", "itemId": names, "slide": 0, "textVersion": revised.get("textVersion")})
+    check(not made.snapshot()["slide"]["lower"], "the same text can fill the screen again")
 
     # a countdown whose time has gone stays at 0:00, and one with nothing after it stops at zero
     made.change({"command": "service.update", "id": count, "to": "9:00"})
     made.change({"command": "take", "itemId": count, "slide": 0})
     check(made.snapshot()["until"] < clock[0], "a time already gone today shows as zero")
-    made.change({"command": "service.remove", "id": names})
+    made.change({"command": "service.remove", "id": names, "textVersion": revised["textVersion"]})
     made.change({"command": "take", "itemId": count, "slide": 0})
     check(not made.tick() and made.live["itemId"] == count and made.live["at"] is None,
           "a countdown at the end of the service stays at zero")
@@ -1345,7 +1589,7 @@ def song_editing(tmp):
     made._item(text_id)["cues"] = {"1": {"channel": 1, "note": 74, "velocity": 127}}
     made.change({"command": "service.update", "id": text_id, "text": "Second\n\nThird"})
     check(made._item(text_id)["cues"] == {"0": {"channel": 1, "note": 74, "velocity": 127}}, "a text slide's cue follows its words when an earlier slide is taken out")
-    made.change({"command": "service.remove", "id": text_id})
+    made.change({"command": "service.remove", "id": text_id, "textVersion": made._item(text_id)["textVersion"]})
 
     # lines and looks
     check(refused(lambda: made.change({"command": "song.set", "songId": song_id, "lines": 40})), "a song's lines per slide is checked")
@@ -1579,6 +1823,9 @@ def main():
         bracketed_words(tmp)
         format_rules(tmp)
         editor_round_trip(tmp)
+
+
+        bibles(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         slide_cues(tmp)
     with tempfile.TemporaryDirectory() as tmp:
@@ -1592,6 +1839,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         chordpro_tabs(tmp)
     with tempfile.TemporaryDirectory() as tmp:
+        text_revisions(Path(tmp) / "text")
+        replace_powerpoint(tmp)
         through_spine(tmp)
     print(f"\n{len(failures)} failed" if failures else "\nAll presenter checks passed.")
     return 1 if failures else 0

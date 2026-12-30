@@ -17,6 +17,18 @@ Nothing outside the building controls anything inside it. Commands stay on site.
 | `app/` | The Booth menu bar app for each production Mac, and `app/Showtime`, the SHOWTIME app with on-device listening (Swift, macOS). |
 | `scripts/` | Repository tools, such as the pre-publish check. |
 
+## Run and edit a service
+
+Choose a rundown item to browse its storyboard. The audience keeps seeing the current slide until you choose a slide or advance. **Next** follows the on-screen item while you browse. **Find in grid** brings its storyboard back. Open **Arrangement** for song order and key, **Slide options** for automatic timing, or **Production tools** for stage messages, backgrounds, MIDI and screen addresses.
+
+Choose **+ Add → Text** or **Edit text** to prepare slides. Paste an outline with blank lines between slides. Preview a theme, insert, duplicate, reorder or delete slides, and undo changes before saving. The theme belongs to that text item. Saving does not put the draft on screen. Clear the item or show another item before saving a revision. Remove any affected lighting cues before changing their words. If another operator saved first, copy out your draft before closing and reopening the editor.
+
+## Sermon slides in Presenter
+
+Choose **+ Add → PowerPoint** to import a .pptx file. For Keynote, choose **File → Export To → PowerPoint** first. The existing Mac converter requires LibreOffice and the Swift toolchain. Import up to 100 slides and 25 MB. Check the rendered images and speaker notes before the service. Animations and embedded video do not play in rendered slides.
+
+To revise a sermon, edit it in the source application, export again and select the original item in Presenter. Choose **Update PowerPoint**, pick the revision and confirm **Replace slides**. This keeps the title, place in the service and timing. The screen must be clear or showing another item. Record and remove any slide lighting cues before replacement and assign them again afterward. A revision never takes a slide automatically.
+
 ## Live loudness meter
 
 A read-only meter for a selected macOS audio input or a recording. With FFmpeg installed:

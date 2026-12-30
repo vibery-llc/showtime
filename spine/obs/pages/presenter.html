@@ -50,6 +50,10 @@
   #addChoices { position: absolute; top: calc(100% - 4px); right: 10px; z-index: 2; padding: 5px; width: 208px;
     border-radius: 8px; background: oklch(24% .027 255); border: 1px solid oklch(39% .035 255); box-shadow: 0 8px 24px oklch(10% .01 255 / .55) }
   #addChoices button { display: block; width: 100%; text-align: left; background: transparent; border: 0; min-height: 36px }
+  #addChoices .hint { font-size: 12px; margin: -2px 10px 8px; line-height: 1.4 }
+  #itemhead .deckUpdate { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+  .deckUpdate button:disabled { opacity: .55; cursor: default }
+  .deckUpdate .hint { flex: 1 1 180px; font-size: 13px }
   #addChoices button:hover { background: oklch(34% .05 255) }
   #serviceTools { padding: 0 12px; border-top: 1px solid var(--line) }
   #serviceTools summary { padding: 10px 0; color: var(--muted) }
@@ -103,6 +107,13 @@
   .tile .pic { aspect-ratio: 16 / 9; display: grid; align-content: center; text-align: center; padding: 8px; background: #000; color: #fff;
                white-space: pre-wrap; font-size: 12px; line-height: 1.25; overflow: hidden; position: relative }
   .tile .pic img, .tile .pic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+  .tile .pic.parallel { grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; font-size: 10px }
+  .tile .pic.parallel b { display: block; font-size: 9px; letter-spacing: .06em; opacity: .7 }
+  #heard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 8px; border: 1px solid #6b5a2e; border-radius: 8px; background: #221d12 }
+  #heard[hidden] { display: none }
+  #heard .what { color: #e9d9a8; font-size: 13px; margin-right: 4px }
+  #heard .ref { display: inline-flex; align-items: center; gap: 4px }
+  #heard .ref i { color: var(--soft); font-size: 12px }
   .tile .pic.lowertile { align-content: end; text-align: left; padding: 8px 10px 12px; border-left: 4px solid #f6d36b }
   .tile .bar { display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600 }
   .tile .bar .cue { font-weight: 400; opacity: .9 }
@@ -151,6 +162,7 @@
   #songpreview .mini .bar { padding: 1px 6px; font-weight: 600 }
   #songpreview .problem { color: #f9a35b }
   @media (max-width: 900px) { .reflow { grid-template-columns: 1fr } }
+  @media (max-width: 560px) { #bibledialog .three { grid-template-columns: 1fr } }
   .chiprow { flex-basis: 100%; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
   .chips { display: flex; gap: 4px; flex-wrap: wrap }
   .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: grab; border: 2px solid transparent }
@@ -162,9 +174,94 @@
   .lookchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; margin: 0 4px 4px 0 }
   .lookchip button { min-height: 20px; padding: 0 5px }
   #looklist { display: flex; flex-wrap: wrap; margin-bottom: 6px }
+  /* Presenter workspace */
+  :root { --panel:#151c28; --line:#283342; --soft:#a0afc4; --live:#66e1bf; --next:#abcaff; background:#0e131b }
+  header { background:#10151e }
+  main { grid-template-columns: clamp(280px,22vw,344px) minmax(0,1fr) clamp(266px,24vw,398px) }
+  #left, aside#right { background:var(--panel) }
+  .browse .liveLabel, #livebox h2, .tile.onair .indicator { color:var(--live) }
+  #center { padding:clamp(14px,1.8vw,30px); gap:20px }
+  #center > * { flex:none }
+  #itemhead h2 { font-size:clamp(21px,2vw,32px); line-height:1.15; flex:1 1 10ch; overflow-wrap:anywhere }
+  #itemhead h2.browsing::before { content:none }
+  #itemhead .context { flex-basis:100%; text-transform:uppercase; letter-spacing:.12em; font-size:11px; font-weight:650; color:var(--next) }
+  #itemhead details { max-width:100% }
+  #itemhead summary, #production summary { padding:8px 0; font-weight:550 }
+  #itemhead details[open] { flex-basis:100% }
+  .optionFields { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px; background:var(--panel); border-radius:8px }
+  .optionFields > *, #itemhead select, .orderbox { max-width:100%; min-width:0 }
+  #grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:16px }
+  .tile { background:transparent; min-width:0; border-radius:10px }
+  .tile .pic { font-size:clamp(13px,1.2vw,21px); font-weight:600; border-radius:8px; overflow-wrap:anywhere; min-height:0 }
+  .tile .bar { padding:7px 6px; align-items:center; background:transparent; border-top:3px solid; overflow-wrap:anywhere }
+  .tile .bar .indicator { margin-left:auto; color:var(--next) }
+  #takeHint { font-size:13px }
+  aside#right { padding:16px; gap:16px }
+  #right > * { flex:none }
+  #livebox { display:flex; flex-direction:column; gap:10px }
+  #livelabel { order:1; margin:0 }
+  #livebox .monitor { border-color:var(--line) }
+  #livebox.active .monitor { border-color:var(--live) }
+  #nextbox { padding:14px 0; border-block:1px solid var(--line); overflow-wrap:anywhere }
+  #nexttext { color:inherit; font-size:16px; overflow:auto }
+  #next, #next2 { background:var(--live); color:#09221e; border:0; font-weight:700 }
+  #next:hover, #next2:hover { background:#9df3da }
+  #production > div, #outputs { margin:14px 0 }
+  #production input, #production select { min-width:0; max-width:100% }
+  @media (min-width:901px) {
+    header #next, header #back { display:none }
+  }
+  @media (max-width:900px) {
+    body { display:block }
+    header { position:sticky; top:0; z-index:5 }
+    header h1, header .gap, header a, .big { display:none }
+    #status { flex-basis:100%; min-height:0 }
+    #status:empty { display:none }
+    main { display:flex; flex-direction:column }
+    #right { order:0 }
+    #left, #center, aside#right { overflow:visible }
+    #service { max-height:30vh }
+    #grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+    .tile .bar { flex-wrap:wrap; gap:4px }
+    #center { gap:12px }
+    #addChoices { z-index:6 }
+  }
 </style>
 <script src="chords.js" defer></script>
 <script src="presenter.js" defer></script>
+<style>
+  #textdialog { width: min(960px, 95vw); padding: clamp(12px, 2vw, 24px); background: var(--panel) }
+  #textheading { font-size: 20px; margin: 0 0 16px; letter-spacing: -.025em }
+  #textform .draft-grid { margin: 0; border: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px }
+  #textpreview { aspect-ratio: 16/9; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); container-type: size }
+  #textpreview div { display: grid; height: 100%; padding: 6cqh 7cqw; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.2 }
+  #textpreview .lower { align-content: end; text-align: left; justify-content: start; padding: 0 6cqw 9cqh }
+  #textpreview .lower span { background: rgba(10,16,24,.82); border-left: .7cqh solid #f6d36b; max-width: 70cqw; padding: 1.4cqh 2cqw; color: #d6dfeb; font-size: 3cqh }
+  #textpreview .lower b { display: block; font-size: 5cqh; color: white }
+  #textform .draft-nav { display: flex; gap: 8px; justify-content: center; margin-top: 12px; align-items: center }
+  #textform .draft-nav button { font-size: 18px; width: 42px; padding: 4px }
+  #textform .draft-nav label { position: relative; margin: 0; padding: 6px 10px; border-radius: 6px; background: #1c2838; font-variant-numeric: tabular-nums }
+  #textposition::after { content: ' ▾' }
+  #textjump { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer }
+  #textform .draft-nav label:focus-within { outline: 2px solid #91c5ff }
+  #textform :is(input,select,textarea,label) { min-width: 0 }
+  #textform :is(input,select,textarea) { width: 100%; font: 15px/1.45 system-ui, sans-serif }
+  #textform :is(input,select,textarea):focus-visible { outline: 2px solid #91c5ff; outline-offset: 1px }
+  #textform small { color: #b3c0d4; display: block }
+  #textform .row { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr) }
+  #textform .row button { font-size: 13px; padding: 6px 3px }
+  #textform button:disabled { opacity: .42; cursor: default }
+  #textform #textdelete:enabled { color: #ffb5b4 }
+  #textform #texterror { min-height: 0; margin: 12px 0 }
+  #textform footer { align-items: center; border-top: 1px solid var(--line); padding-top: 14px }
+  #textform footer small { margin-right: auto }
+  #textsave { background: #68e2bf; color: #0b211c; font-weight: 650; padding-inline: 18px }
+  @media (max-width: 760px) {
+    #textform .draft-grid { grid-template-columns: minmax(0, 1fr); gap: 12px }
+    #textform .row button { min-height: 38px; font-size: 12px }
+    #textheading { font-size: 17px; margin-bottom: 10px }
+  }
+</style>
 </head>
 <body>
 <div id="showtime-bar" data-station="presenter"></div>
@@ -182,7 +279,7 @@
 <main>
   <aside id="left">
     <div class="serviceHead">
-      <h2>Service<span id="serviceCount"></span></h2>
+      <h2>Rundown<span id="serviceCount"></span></h2>
       <button id="editService" aria-pressed="false" aria-controls="serviceTools service" title="Edit order or replace the service">Edit</button>
       <details id="addItems">
         <summary>+ Add</summary>
@@ -190,8 +287,10 @@
           <button id="chooseSong">Song from library</button>
           <button id="addtext">Text</button>
           <button id="addcountdown" title="A countdown to the time the service starts">Countdown</button>
+          <button id="addbible" title="A Bible passage, in one translation or two side by side">Bible passage</button>
           <button type="button" id="addmediabutton">Picture or video</button><input type="file" id="addmedia" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.m4v,.webm" hidden multiple>
-          <button type="button" id="addpptxbutton">PowerPoint</button><input type="file" id="addpptx" accept=".pptx" hidden>
+          <button type="button" id="addpptxbutton" aria-describedby="pptxhelp">PowerPoint</button><input type="file" id="addpptx" accept=".pptx" hidden>
+          <small class="hint" id="pptxhelp">For Keynote, use File → Export To → PowerPoint, then choose the .pptx file.</small>
           <button type="button" id="adddeckbutton" title="A ProPresenter presentation or .probundle, with its pictures and videos">ProPresenter</button><input type="file" id="adddeck" accept=".pro,.probundle" hidden>
         </div>
       </details>
@@ -213,20 +312,24 @@
     </details>
   </aside>
   <section id="center">
+    <div id="heard" hidden aria-live="polite"></div>
+    <input id="updatepptx" type="file" accept=".pptx" hidden>
     <div id="itemhead"><h2 id="itemtitle">Choose an item in the service</h2></div>
-    <div id="grid"></div>
+    <div id="grid" role="region" aria-label="Storyboard"></div>
+    <div id="takeHint" class="hint">Browse the rundown freely. Choose a slide to put it on screen.</div>
   </section>
   <aside id="right">
     <div id="livebox"><div class="row"><h2>On screen</h2>
       <button id="locate" hidden title="Select the current slide without changing output">Find in grid</button>
     </div><div id="livelabel"></div><div class="monitor"><iframe id="liveframe" title="Audience screen" tabindex="-1"></iframe></div></div>
+    <div id="nextbox"><h2>Up next <span id="nextlabel"></span></h2><div id="nexttext"></div></div>
     <div class="big"><button id="back2">◀ Previous</button><button id="next2" class="primary">Next ▶</button></div>
     <div class="clears">
       <button id="clearall" title="Clear everything (F1 or the . key)">Clear all<kbd>F1</kbd></button>
       <button id="clearslide" title="Clear the words or the slide (F2)">Clear slide<kbd>F2</kbd></button>
       <button id="clearmedia" title="Clear the background or video (F3)">Clear media<kbd>F3</kbd></button>
     </div>
-    <div id="nextbox"><h2>Next <span id="nextlabel"></span></h2><div id="nexttext"></div></div>
+    <details id="production"><summary>Production tools</summary>
     <div>
       <h2>Message to the stage</h2>
       <form id="messageform" class="row"><input id="message" maxlength="300" placeholder="Wrap up, 2 minutes" style="flex:1"><button>Show</button><button type="button" id="clearmessage">Clear</button></form>
@@ -237,6 +340,7 @@
     </div>
     <div id="midi"><h2>MIDI</h2><div id="midistate"></div></div>
     <details id="outputs"><summary>Screen addresses</summary><div id="outputlinks"></div></details>
+    </details>
   </aside>
 </main>
 
@@ -250,7 +354,7 @@
       <div><h2>Slides <span id="previewcount"></span></h2><div id="songpreview" aria-live="polite"></div></div>
     </div>
     <p class="error" id="songerror"></p>
-    <footer><button type="button" id="deletesong">Delete song</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button id="savesong" class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="deletesong">Delete song</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button id="savesong" class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -260,7 +364,7 @@
     <p class="hint" id="slidehint"></p>
     <label>Words <textarea id="slidetext" rows="7" spellcheck="true"></textarea></label>
     <p class="error" id="slideerror"></p>
-    <footer><button type="button" id="slidesplit" title="Start a new slide at the line the cursor is on">Split at the cursor</button><button type="button" id="slidemerge" title="Put this slide and the next slide of the section on one slide">Join with the next slide</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="slidesplit" title="Start a new slide at the line the cursor is on">Split at the cursor</button><button type="button" id="slidemerge" title="Put this slide and the next slide of the section on one slide">Join with the next slide</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -271,18 +375,63 @@
     <p id="arrangeorder" style="font-weight:600"></p>
     <label>Name <input id="arrangename" maxlength="60" placeholder="Christmas Eve"></label>
     <p class="error" id="arrangeerror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
-<dialog id="textdialog">
-  <form method="dialog" id="textform">
-    <h3>Text slides</h3>
-    <label>Title <input id="texttitle" maxlength="120"></label>
-    <label>Slides (a blank line starts the next slide) <textarea id="textbody" rows="12"></textarea></label>
-    <label>Show as <select id="textstyle"><option value="full">Words on the screen</option><option value="lower">Lower third: the first line is the name, the rest goes under it</option></select></label>
-    <p class="error" id="texterror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+<dialog id="textdialog" aria-labelledby="textheading">
+  <form id="textform">
+    <h3 id="textheading">Edit slides</h3>
+    <fieldset class="draft-grid" id="draftfields">
+      <div>
+        <div id="textpreview" aria-label="Draft preview"></div>
+        <p id="mediaWarning" role="status" hidden>Background media replaces this solid color on screen. Check the text contrast before showing it.</p>
+        <div class="draft-nav">
+          <button type="button" id="textprev" aria-label="Previous slide">←</button>
+          <label><span id="textposition" aria-live="polite"></span><select id="textjump" aria-label="Go to slide"></select></label>
+          <button type="button" id="textnext" aria-label="Next slide">→</button>
+        </div>
+      </div>
+      <div class="draft-fields">
+        <label>Title <input id="texttitle" maxlength="120" autofocus></label>
+        <div class="two">
+          <label>Theme <select id="textlook"></select></label>
+          <label>Show as <select id="textstyle"><option value="full">Full screen</option><option value="lower">Lower third</option></select></label>
+        </div>
+        <label>Slide text <textarea id="textbody" rows="4" aria-describedby="texthelp"></textarea></label>
+        <small id="texthelp"></small>
+        <div class="row">
+          <button type="button" id="textinsert">Insert slide</button>
+          <button type="button" id="textduplicate">Duplicate</button>
+          <button type="button" id="textdelete">Delete slide</button>
+          <button type="button" id="textearlier">Move earlier</button>
+          <button type="button" id="textlater">Move later</button>
+          <button type="button" id="textundo">Undo</button>
+        </div>
+      </div>
+    </fieldset>
+    <p class="error" id="texterror" role="alert"></p>
+    <footer>
+      <small>Saving won’t put slides on screen.</small>
+      <button type="button" id="textcancel">Cancel</button>
+      <button class="primary" id="textsave">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="bibledialog">
+  <form method="dialog" id="bibleform">
+    <h3>Bible passage</h3>
+    <p class="hint" id="biblehint">Write a passage like John 3:16-18 or Psalm 23. Choose a second translation to show the two side by side.</p>
+    <label>Passage <input id="bibleref" maxlength="80" placeholder="John 3:16-18" autocomplete="off"></label>
+    <div class="three">
+      <label>Translation <select id="biblefirst"></select></label>
+      <label>Side by side with <select id="biblesecond"></select></label>
+      <label>Verses on a slide <select id="bibleper"><option value="0">as fits (1 or 2)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    </div>
+    <div class="row"><button type="button" id="bibleimportbutton" title="Zefania XML, OSIS XML or SHOWTIME JSON">Import a Bible</button><input type="file" id="bibleimport" accept=".xml,.osis,.json" hidden><button type="button" id="bibleremove" title="Removes the Bible chosen under Translation">Remove this Bible</button><span class="hint">SHOWTIME has no Bible text of its own. Import the translations your church may show.</span></div>
+    <p class="error" id="bibleerror"></p>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Add</button></footer>
   </form>
 </dialog>
 
@@ -297,7 +446,7 @@
     <label>Words above the time <input id="countwords" maxlength="200" placeholder="We start in"></label>
     <label>At zero <select id="countthen"><option value="stay">stay at 0:00</option><option value="next">go to the next slide</option></select></label>
     <p class="error" id="counterror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -311,7 +460,7 @@
       <label>Velocity <input id="cuevelocity" type="number" min="1" max="127" value="127"></label>
     </div>
     <p class="error" id="cueerror"></p>
-    <footer><button type="button" id="cueremove">Remove cue</button><button type="button" id="cuetest">Send it now</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="cueremove">Remove cue</button><button type="button" id="cuetest">Send it now</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -361,7 +510,7 @@
     <label>Notes mapped to actions, one per line: channel note action (next, back, clear, clear-slide, clear-media). Channel 0 is any. <textarea id="m-map" rows="4" placeholder="1 1 next"></textarea></label>
     <datalist id="midiouts"></datalist><datalist id="midiins"></datalist>
     <p class="error" id="settingserror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 </body>

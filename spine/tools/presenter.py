@@ -120,6 +120,12 @@ DEFAULT_SETTINGS = {
     "looks": [],
     "midi": {"output": "", "input": "", "inputMode": "off", "inputChannel": 0, "slideFrom": "note", "base": 0, "map": []},
 }
+TEXT_LOOKS = [
+    {"name": "Twilight", "font": "system-ui", "color": "#ffffff", "background": "#182641"},
+    {"name": "Paper", "font": "Georgia", "color": "#153b32", "background": "#f6f0e3"},
+    {"name": "Terracotta", "font": "Georgia", "color": "#fff4e5", "background": "#793b29"},
+    {"name": "Midnight", "font": "system-ui", "color": "#d4fbe9", "background": "#091217"},
+]
 INPUT_COMMANDS = ("next", "back", "clear", "clear-slide", "clear-media")
 
 
@@ -966,6 +972,10 @@ class Presenter:
         self.live = {"itemId": None, "slide": None, "showing": False, "media": None, "black": False,
                      "message": "", "since": None, "take": 0,
                      "at": None, "until": None}
+        self._bible_text = {}    # id -> the translation's verses, read when first needed
+        self.bibles = self._bible_list()   # [{id, name, abbreviation}]
+        self.heard = []          # passages named in the transcript lately, newest first
+        self._cleared_text_theme = None
         self.cues_sent = []      # the last few cues, for the page
         self.midi_heard = None   # the last MIDI message heard, for learning
         if midi is not None:
@@ -986,6 +996,14 @@ class Presenter:
     def _save_service(self):
         write_json(self.folder / "service.json", self.service)
 
+    def _replace_revision(self, original, revision):
+        """Write first so a failed save preserves the previous item and playback cursor."""
+        service = dict(self.service, items=[revision if old is original else old for old in self.service["items"]])
+        write_json(self.folder / "service.json", service)
+        self.service = service
+        if self.live["itemId"] == original["id"]:
+            self.live.update(slide=None, since=None, at=None)
+
     def _changed(self):
         self.rev += 1
         self.news.notify_all()
@@ -993,6 +1011,15 @@ class Presenter:
     # -- reading --
     def _item(self, item_id):
         return next((i for i in self.service["items"] if i["id"] == item_id), None)
+
+    @staticmethod
+    def _deck_version(item):
+        # Follower stills also carry notes, but ProPresenter owns their slides.
+        if item and "follows" in item:
+            return None
+        if item and item["type"] == "pictures" and item.get("pictures") and all("notes" in p for p in item["pictures"]):
+            return item.get("deckVersion", "legacy")
+        return None
 
     def _slides(self, item):
         """The slides of one playlist item, ready for the grid and the screens."""
@@ -1048,7 +1075,107 @@ class Presenter:
         if kind == "video":
             return [{"label": item.get("title") or "Video", "text": "", "video": item["file"], "loop": bool(item.get("loop")),
                      "color": "#4b5b70", "cue": cues.get("0")}]
+        if kind == "bible":
+            return self._bible_slides(item, cues)
         return []
+
+    # -- Bible passages --
+    def _bible_list(self):
+        """The Bibles on this computer. A damaged list is made again from the Bibles' own files."""
+        try:
+            return read_json(self.folder / "bibles.json", {"bibles": []})["bibles"]
+        except (PresenterError, KeyError, TypeError):
+            files = sorted((self.folder / "bibles").glob("*.json"))
+            return [{"id": f.stem, "name": text["name"], "abbreviation": text["abbreviation"]} for f in files if (text := self._bible(f.stem))]
+
+    def _bible(self, bible_id):
+        if bible_id not in self._bible_text:
+            path = self.folder / "bibles" / f"{bible_id}.json"
+            try:
+                self._bible_text[bible_id] = read_json(path, None) if re.fullmatch(r"[0-9a-f]{12}", bible_id or "") else None
+            except PresenterError:   # a damaged file: its passages are empty, the rest of the service goes on
+                self._bible_text[bible_id] = None
+        return self._bible_text[bible_id]
+
+    def _bible_slides(self, item, cues):
+        import bible
+        try:
+            ref = bible.parse_reference(item.get("ref", ""))
+        except bible.BibleError:
+            return []
+        names = {b["id"]: b for b in self.bibles}
+        editions = [(names[b]["abbreviation"], self._bible(b)) for b in item.get("bibles", [])[:2] if b in names]
+        ref = bible.expand_joined((text for _, text in editions if text), ref)
+        versions = [(name, {first: (last, said) for first, last, said in bible.passage(text, ref)})
+                    for name, text in editions if text]
+        numbers = sorted({v for _, words in versions for v in words})
+        per = item.get("perSlide") or (1 if len(versions) > 1 else 2)
+        footer = bible.reference_text(ref) + " · " + " / ".join(name for name, _ in versions)
+        slides = []
+        # Joined verse ranges are indivisible. Merge overlapping ranges across
+        # translations before grouping into slides, so both columns cover the
+        # same passage even when one edition numbers verses differently.
+        groups = []
+        end = -1
+        for v in numbers:
+            last = max(words[v][0] for _, words in versions if v in words)
+            if groups and v <= end:
+                groups[-1].append(v)
+                end = max(end, last)
+            else:
+                groups.append([v])
+                end = last
+        for n, start in enumerate(range(0, len(groups), per)):
+            chunk = [v for group in groups[start:start + per] for v in group]
+            label = bible.reference_text(dict(ref, verse=chunk[0], to=max(words[v][0] for _, words in versions for v in chunk if v in words)))
+            texts = [(name, " ".join((f"{v} " if words[v][0] == v else f"{v}-{words[v][0]} ") + words[v][1] for v in chunk if v in words))
+                     for name, words in versions]
+            texts = [(name, text) for name, text in texts if text]   # translations do not all have the same verses
+            slide = {"label": label, "text": texts[0][1], "color": "#7c6a3c", "footer": footer, "cue": cues.get(str(n))}
+            if len(versions) > 1:   # one alone keeps its name
+                slide["parallel"] = [{"name": name, "text": text} for name, text in texts]
+            slides.append(slide)
+        return slides[:SLIDES_MOST]
+
+    def import_bible(self, name, data):
+        """A translation file into this computer's Bibles. Returns its id."""
+        import bible
+        try:
+            translation = bible.read_bible(name, data)
+        except bible.BibleError as error:
+            raise PresenterError(str(error)) from None
+        with self.news:
+            if len(self.bibles) >= 12:
+                raise PresenterError("This computer holds up to 12 Bibles. Remove one first.")
+            bible_id, short, n = new_id(), translation["abbreviation"], 2
+            while translation["abbreviation"] in {b["abbreviation"] for b in self.bibles}:   # the screens tell them apart by it
+                translation["abbreviation"], n = f"{short}{n}", n + 1
+            write_json(self.folder / "bibles" / f"{bible_id}.json", translation)
+            self.bibles.append({"id": bible_id, "name": translation["name"], "abbreviation": translation["abbreviation"]})
+            write_json(self.folder / "bibles.json", {"bibles": self.bibles})
+            self._bible_text[bible_id] = translation
+            self._changed()
+        return bible_id
+
+    def hear(self, line):
+        """A line of transcript: any passage it names is offered on the operator's page. Nothing goes on a screen."""
+        import bible
+        found = bible.find_spoken(line)
+        if not found:
+            return []
+        with self.news:
+            here = [text for text in (self._bible(b["id"]) for b in self.bibles) if text]
+            added = {item.get("ref") for item in self.service["items"]}
+            found = [ref for ref in found if ref["ref"] not in added and (not here or any(bible.passage(text, ref) for text in here))]
+            if not found:
+                return []
+            now = self.clock()
+            for ref in found:
+                self.heard = [h for h in self.heard if h["ref"] != ref["ref"]]
+                self.heard.insert(0, {"ref": ref["ref"], "heard": ref["heard"][:120], "at": now})
+            self.heard = self.heard[:6]
+            self._changed()
+        return [r["ref"] for r in found]
 
     def _footer(self, song):
         parts = [song["title"]]
@@ -1070,6 +1197,13 @@ class Presenter:
             items = []
             for item in self.service["items"]:
                 entry = dict(item, slides=self._slides(item))
+                version = self._deck_version(item)
+                if version:
+                    entry["deckVersion"] = version
+                else:
+                    entry.pop("deckVersion", None)
+                if item["type"] == "text":
+                    entry["textVersion"] = item.get("textVersion", "legacy")
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
@@ -1088,9 +1222,12 @@ class Presenter:
                 "service": {"title": self.service.get("title", ""), "items": items},
                 "live": dict(self.live),
                 "settings": {k: v for k, v in self.settings.items() if k != "outputKey"},
+                "textLooks": self._text_looks(),
                 "outputKey": self.output_key,
                 "midi": self._midi_state(),
                 "planningCenter": self._pco_ready(),
+                "bibles": [dict(b) for b in self.bibles],
+                "heard": [dict(h) for h in self.heard],
             }
 
     def _pco_ready(self):
@@ -1153,7 +1290,7 @@ class Presenter:
                 next_slide.update({k: n[k] for k in ("key", "sourceKey", "chart") if k in n})
         shown = None
         if slide and live["showing"] and not live["black"]:
-            shown = {k: slide.get(k) for k in ("label", "text", "image", "video", "loop", "footer", "lower")}
+            shown = {k: slide.get(k) for k in ("label", "text", "image", "video", "loop", "footer", "lower", "parallel")}
             if slide.get("countdown"):
                 shown["until"] = live.get("until")
         background = None
@@ -1169,14 +1306,30 @@ class Presenter:
             "until": live.get("until") if slide and slide.get("countdown") else None, "now": self.clock(),
         }
 
+    def _text_looks(self):
+        custom = self.settings.get("looks", [])
+        names = {look["name"] for look in custom}
+        return custom + [look for look in TEXT_LOOKS if look["name"] not in names]
+
+    def _check_text_look(self, name):
+        if name != "" and not any(look["name"] == name for look in self._text_looks()):
+            raise PresenterError("That text theme is unavailable. Choose another theme.")
+        return name
+
     def _theme_for(self, item):
-        """The audience screen's look: the settings' theme, with a song's chosen look laid over it."""
+        """Layer the song or text item's chosen look over the service theme."""
         theme = self.settings["theme"]
         if item and item["type"] == "song":
-            song = self.songs.get(item["songId"])
-            name = song.get("look") if song else ""
-            look = next((x for x in self.settings.get("looks", []) if x["name"] == name), None) if name else None
-            if look:
+            source = self.songs.get(item["songId"]) or {}
+            looks = self.settings.get("looks", [])
+        elif item and item["type"] == "text":
+            if not self.live["showing"]:
+                return self._cleared_text_theme or theme
+            source, looks = item, self._text_looks()
+        else:
+            return theme
+        for look in looks:
+            if look["name"] == source.get("look"):
                 return dict(theme, **{k: v for k, v in look.items() if k != "name"})
         return theme
 
@@ -1240,6 +1393,7 @@ class Presenter:
         if entering or self.live["since"] is None:
             self.live["since"] = self.clock()
         chosen = slides[slide]
+        self._cleared_text_theme = None
         now = self.clock()
         self.live.update(itemId=item_id, slide=slide, showing=True, black=False, take=self.live.get("take", 0) + 1, at=now,
                          until=countdown_end(chosen["countdown"], now) if chosen.get("countdown") else None)
@@ -1257,9 +1411,15 @@ class Presenter:
             return None
         live = self.live
         place = next((n for n, i in enumerate(items) if i["id"] == live["itemId"]), None)
-        if place is None or live["slide"] is None:
+        if place is None:
             return (items[0]["id"], 0) if by > 0 else None
-        slide = live["slide"] + by
+        if live["slide"] is None:
+            # A cleared revision has no current slide. Resume at its first slide.
+            if self._deck_version(items[place]) is None and items[place]["type"] != "text":
+                return (items[0]["id"], 0) if by > 0 else None
+            slide = 0 if by > 0 else -1
+        else:
+            slide = live["slide"] + by
         if 0 <= slide < len(self._slides(items[place])):
             return items[place]["id"], slide
         place += 1 if by > 0 else -1
@@ -1360,8 +1520,13 @@ class Presenter:
 
     def _clear(self, layer):
         if layer == "all":
+            self._cleared_text_theme = None
             self.live.update(showing=False, media=None, black=True)
         elif layer == "slide":
+            # Hide the words, retaining the actual background even if the item is edited.
+            item = self._item(self.live["itemId"])
+            if self.live["showing"] and item and item["type"] == "text":
+                self._cleared_text_theme = dict(self._theme_for(item))
             self.live["showing"] = False
         elif layer == "media":
             self.live["media"] = None
@@ -1557,6 +1722,20 @@ class Presenter:
                 out.write(data)
             os.replace(temporary, path)
         return name
+
+    def replace_powerpoint(self, item_id, version, pictures):
+        """Recheck after rendering. A different operator could have taken or revised the deck."""
+        with self.news:
+            item = self._item(item_id)
+            if not version or self._deck_version(item) != version:
+                raise PresenterError("The PowerPoint changed or was removed. Reopen it and try again.")
+            if self.live["itemId"] == item_id and self.live["showing"]:
+                raise PresenterError("Clear the screen or show another item before updating this PowerPoint.")
+            if item.get("cues"):
+                raise PresenterError("Remove the slide cues before updating, then assign them to the revised slides.")
+            self._replace_revision(item, dict(item, pictures=pictures, deckVersion=new_id()))
+            self._changed()
+            return item_id
 
     def add_item(self, item, place=None):
         with self.news:
@@ -1871,6 +2050,22 @@ def do_song_delete(self, asked, cues):
     self._save_songs()
 
 
+def do_heard_dismiss(self, asked, cues):
+    self.heard = [h for h in self.heard if h["ref"] != asked.get("ref")]
+
+
+def do_bible_remove(self, asked, cues):
+    bible_id = _need_id(asked)
+    if any(i["type"] == "bible" and bible_id in i["bibles"] for i in self.service["items"]):
+        raise PresenterError("That Bible is in the service. Remove its passages from the service first.")
+    if not any(b["id"] == bible_id for b in self.bibles):
+        raise PresenterError("That Bible is no longer on this computer.")
+    self.bibles = [b for b in self.bibles if b["id"] != bible_id]
+    write_json(self.folder / "bibles.json", {"bibles": self.bibles})
+    self._bible_text.pop(bible_id, None)
+    (self.folder / "bibles" / f"{bible_id}.json").unlink(missing_ok=True)
+
+
 def do_service_add(self, asked, cues):
     kind = asked.get("type")
     place = asked.get("at")
@@ -1894,7 +2089,7 @@ def do_service_add(self, asked, cues):
         if not isinstance(title, str) or len(title) > 120:
             raise PresenterError("The title is too long.")
         item = {"type": "text", "title": title.strip() or "Text", "slides": text_slides(asked.get("text", "")), "cues": {},
-                "style": check_style(asked.get("style", "full"))}
+                "look": self._check_text_look(asked.get("look", "")), "style": check_style(asked.get("style", "full"))}
     elif kind in ("picture", "video"):
         name = asked.get("file")
         if self.media_file(name) is None:
@@ -1910,8 +2105,40 @@ def do_service_add(self, asked, cues):
         title = str(asked.get("title") or "")[:120].strip()
         item = {"type": "countdown", "title": title or "Countdown", "to": check_clock(asked.get("to")),
                 "text": check_words(asked.get("text", "")), "then": check_then(asked.get("then", "stay")), "cues": {}}
+    elif kind == "bible":
+        import bible
+        try:
+            ref = bible.parse_reference(asked.get("ref"))
+        except bible.BibleError as error:
+            raise PresenterError(str(error)) from None
+        chosen = asked.get("bibles")
+        known = {b["id"] for b in self.bibles}
+        if not isinstance(chosen, list) or not 1 <= len(chosen) <= 2 or \
+                not all(isinstance(c, str) and c in known for c in chosen) or len(set(chosen)) != len(chosen):
+            raise PresenterError("Choose one Bible, or two to show side by side.")
+        editions = []
+        for bible_id in chosen:
+            name, text = next(b["name"] for b in self.bibles if b["id"] == bible_id), self._bible(bible_id)
+            if not text:
+                raise PresenterError(f"{name} could not be read. Import it again.")
+            editions.append((name, text))
+        expanded = bible.expand_joined((text for _, text in editions), ref)
+        lasts = []
+        for name, text in editions:
+            if not bible.passage(text, expanded):
+                raise PresenterError(f"{bible.reference_text(expanded)} is not in {name}.")
+            lasts.append((bible.passage(text, dict(ref, verse=0))[-1][1], name))
+        if ref["to"] > max(lasts)[0]:
+            raise PresenterError(f"{bible.reference_text(dict(ref, verse=0))} ends at verse {max(lasts)[0]} in {max(lasts)[1]}.")
+        per = asked.get("perSlide", 0)
+        if type(per) is not int or not 0 <= per <= 6:
+            raise PresenterError("Show 1 to 6 verses on a slide.")
+        item = {"type": "bible", "title": bible.reference_text(ref), "ref": bible.reference_text(ref), "bibles": chosen, "cues": {}}
+        self.heard = [h for h in self.heard if h["ref"] != item["ref"]]
+        if per:
+            item["perSlide"] = per
     else:
-        raise PresenterError("Add a song, text, a picture, a video or a countdown.")
+        raise PresenterError("Add a song, text, a picture, a video, a countdown or a Bible passage.")
     items = self.service["items"]
     item["id"] = new_id()
     items.insert(len(items) if place is None else max(0, min(place, len(items))), item)
@@ -1919,10 +2146,25 @@ def do_service_add(self, asked, cues):
     asked["_id"] = item["id"]
 
 
+def _check_text_version(item, asked):
+    if item["type"] == "text" and asked.get("textVersion", "legacy") != item.get("textVersion", "legacy"):
+        raise PresenterError("The text changed. Reopen the item and try again.")
+
+
 def do_service_update(self, asked, cues):
     item = self._item(_need_id(asked))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
+    editing = item["type"] == "text" and any(k in asked for k in ("title", "text", "style", "look"))
+    if editing:
+        _check_text_version(item, asked)
+        if self.live["itemId"] == item["id"] and self.live["showing"]:
+            raise PresenterError("Clear the slides before changing this item.")
+        # Stage the entire edit before replacing anything, even if a later field fails validation.
+        original = item
+        item = dict(item, textVersion=new_id())
+        if "look" in asked:
+            item["look"] = self._check_text_look(asked["look"])
     if "title" in asked and item["type"] != "song":
         if not isinstance(asked["title"], str) or len(asked["title"]) > 120:
             raise PresenterError("The title is too long.")
@@ -1931,8 +2173,13 @@ def do_service_update(self, asked, cues):
         if item["type"] != "text":
             raise PresenterError("Only a text item has text.")
         slides = text_slides(asked["text"])
-        if item.get("cues"):
-            item["cues"] = move_cues(item["cues"], item.get("slides", []), slides)   # each cue follows its slide's words
+        before = item.get("slides", [])
+        if item.get("cues") and slides != before:
+            for key in item["cues"]:
+                words = before[int(key)]
+                if before.count(words) != 1 or slides.count(words) != 1:
+                    raise PresenterError("Remove the affected slide cue before changing or duplicating its words.")
+            item["cues"] = move_cues(item["cues"], before, slides)
         item["slides"] = slides
     if "key" in asked:
         key = asked["key"]
@@ -1984,6 +2231,9 @@ def do_service_update(self, asked, cues):
     if "cue" in asked:
         item["cue"] = check_cue(asked["cue"])
     live = self.live
+    if editing:
+        self._replace_revision(original, item)
+        return
     if live["itemId"] == item["id"] and live["slide"] is not None and live["slide"] >= len(self._slides(item)):
         live.update(slide=None, showing=False)
     self._save_service()
@@ -2001,9 +2251,7 @@ def do_service_move(self, asked, cues):
 
 
 def do_service_remove(self, asked, cues):
-    item = self._item(_need_id(asked))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked, "id")
     if self.live["itemId"] == item["id"] and self.live["showing"]:
         raise PresenterError("Clear the slide before removing the item that is live.")
     self.service["items"].remove(item)
@@ -2019,12 +2267,25 @@ def do_service_new(self, asked, cues):
     if not isinstance(title, str) or len(title) > 120:
         raise PresenterError("The title is too long.")
     self.service = {"title": title.strip(), "items": []}
+    self.heard = []
     self.live.update(itemId=None, slide=None, since=None)
     self._save_service()
 
 
+def _slide_target(self, asked, key="itemId"):
+    """Check the rendered revision under the change lock before a destructive or live action."""
+    item = self._item(_need_id(asked, key))
+    if item is None:
+        raise PresenterError("That item is no longer in the service.")
+    _check_text_version(item, asked)
+    version = self._deck_version(item)
+    if version is not None and asked.get("deckVersion", "legacy") != version:
+        raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")
+    return item
+
+
 def do_take(self, asked, cues):
-    self._go(_need_id(asked, "itemId"), asked.get("slide"), cues)
+    self._go(_slide_target(self, asked)["id"], asked.get("slide"), cues)
 
 
 def do_step(self, asked, cues):
@@ -2063,9 +2324,7 @@ def do_message(self, asked, cues):
 def do_cue_set(self, asked, cues):
     """Set or clear the MIDI cue on one slide. On a song the cue belongs to that slide of its section,
     so it goes out each time the song reaches it, in this service and the next."""
-    item = self._item(_need_id(asked, "itemId"))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked)
     slide = asked.get("slide")
     slides = self._slides(item)
     if type(slide) is not int or not 0 <= slide < len(slides):
@@ -2195,6 +2454,7 @@ COMMANDS = {
     "song.save": do_song_save, "song.delete": do_song_delete, "song.set": do_song_set,
     "arrangement.save": do_arrangement_save, "arrangement.delete": do_arrangement_delete,
     "slide.edit": do_slide_edit, "slide.split": do_slide_split, "slide.merge": do_slide_merge,
+    "bible.remove": do_bible_remove, "heard.dismiss": do_heard_dismiss,
     "service.add": do_service_add, "service.update": do_service_update, "service.move": do_service_move,
     "service.remove": do_service_remove, "service.new": do_service_new,
     "take": do_take, "next": do_step, "back": do_step, "clear": do_clear, "media": do_media, "message": do_message,
