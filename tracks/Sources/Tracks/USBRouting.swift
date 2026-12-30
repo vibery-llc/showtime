@@ -38,6 +38,18 @@ final class USBSession {
     var finished: Bool { tr_finished(handle) }
     var seconds: Double { Double(tr_position(handle)) / device.rate }
 
+    var cursor: (seconds: Double, jumps: UInt32) {
+        let value = tr_cursor(handle)
+        return (Double(UInt32(truncatingIfNeeded: value)) / device.rate, UInt32(value >> 32))
+    }
+
+    func schedule(_ jump: (boundary: Double, target: Double)?, loop: Bool) {
+        guard let jump else { tr_jump(handle, 0, 0, false); return }
+        let boundary = UInt32((jump.boundary * device.rate).rounded())
+        let target = UInt32((jump.target * device.rate).rounded())
+        tr_jump(handle, boundary, target, loop)
+    }
+
     init(route: USBRoute, stems: [Stem]) throws {
         try route.validate(stems.map(\.role))
         device = route.device
