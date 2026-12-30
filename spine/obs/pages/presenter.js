@@ -61,6 +61,7 @@
     var first = !state;
     if (first) $('songLibrary').open = !s.service.items.length;
     state = s;
+    $('mediaWarning').hidden = !(s.live.media || s.settings.theme.backgroundMedia);
     if (chosen && !item(chosen)) chosen = null;
     // On first load the service order wins over whatever is still on screen from before.
     if (first && serviceNow && item(serviceNow)) chosen = serviceNow;
@@ -602,6 +603,10 @@
       var kinds = { c: 'chorus', b: 'bridge', p: 'prechorus', t: 'tag', i: 'intro', o: 'outro', e: 'ending', r: 'refrain' };
       if (kinds[k.toLowerCase()]) { e.preventDefault(); jump(kinds[k.toLowerCase()]); }
     }
+  });
+  // After a pointer click Space resumes advancing. Keyboard users keep button focus.
+  ['back', 'back2', 'next', 'next2', 'clearslide', 'clearmedia', 'clearall'].forEach(function (id) {
+    $(id).addEventListener('click', function (event) { if (event.detail) this.blur(); });
   });
   $('next').addEventListener('click', function () { step(1); });
   $('next2').addEventListener('click', function () { step(1); });

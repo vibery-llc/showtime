@@ -1149,3 +1149,31 @@ test("a stage message leaves keyboard focus on slide options, with active editin
   await expect(page.locator("#advanceinput")).toBeVisible({timeout:800});
   await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
 });
+
+test("Space advances after pointer transport use and preview warns about background media", async ({page}) => {
+  const {base, token} = await start();
+  await page.request.post(base + "/api/presenter", {
+    headers:{"X-Kit-Token":token}, data:{command:"service.add",type:"text",text:"First\n\nSecond\n\nThird"}
+  });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const tiles = page.locator("#grid .tile");
+  await tiles.last().click();
+  await expect(tiles.last()).toHaveClass(/onair/);
+  await page.locator("#back2").click();
+  await expect(tiles.nth(1)).toHaveClass(/onair/);
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.last()).toHaveClass(/onair/,{timeout:800});
+  await tiles.first().click();
+  await expect(tiles.first()).toHaveClass(/onair/);
+  await page.locator("#clearslide").click();
+  await expect(page.locator("#livelabel")).toHaveText("Slide cleared");
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.nth(1)).toHaveClass(/onair/,{timeout:800});
+  await page.locator("#clearslide").click();
+  await page.locator("#backgroundfile").setInputFiles({
+    name:"wall.png",mimeType:"image/png",buffer:await page.screenshot()
+  });
+  await expect(page.locator("#backgrounds")).not.toHaveValue("");
+  await page.getByRole("button",{name:"Edit text"}).click();
+  await expect(page.locator("#textdialog")).toContainText("Background media",{timeout:900});
+});
