@@ -586,6 +586,11 @@
     if (now === live) return;
     if (disarmNext) disarmNext();
     nextArmed = null;
+    // A press begun on a Practice control must never finish on a real control.
+    $('cameras').replaceChildren();
+    var take = $('take').cloneNode(false);
+    $('take').replaceWith(take);
+    take.addEventListener('click', function () { act({ action: 'take', label: 'Take' }); });
     live = now;
     log(live ? 'OBS control · takes go to OBS' : 'Practice · log only');
     drawMonitors();
@@ -593,7 +598,6 @@
   }
   window.addEventListener('showtime:station', function (e) { syncMode(e.detail); });
   syncMode(window.ShowtimeBar.view());
-  $('take').addEventListener('click', function () { act({ action: 'take', label: 'Take' }); });
   // Next service item takes two presses: the first says what the second will do. It moves every
   // station, since Presenter follows the service order too.
   // The second press moves from the part shown when it was armed, or is refused as stale.

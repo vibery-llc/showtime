@@ -263,3 +263,22 @@ test("the panel shows real pictures, suggests takes from the transcript, and tak
   await page.locator("#next").click();
   await expect(page.locator("#now")).toHaveText("The run is over", { timeout: 5_000 });
 });
+
+test("returning to OBS control cancels held Practice camera and Take buttons", async ({ page }) => {
+  await page.goto(await start());
+  const sent: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/api\/(camera|press)$/.test(request.url())) sent.push(request.url());
+  });
+  for (const selector of ["#take", "#cameras .thumb"]) {
+    await page.locator("#mode").click();
+    await expect(page.locator("#take")).toHaveText("Log take");
+    await page.locator(selector).first().focus();
+    await page.keyboard.down("Space");
+    await page.locator("#mode").evaluate((button: HTMLButtonElement) => button.click());
+    await expect(page.locator("#take")).toHaveText("TAKE");
+    await page.keyboard.up("Space");
+    await page.waitForResponse("**/api/rundown");
+  }
+  expect(sent).toEqual([]);
+});
