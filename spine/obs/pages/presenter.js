@@ -42,6 +42,7 @@
     if (!items.length) return null;
     var l = state.live, at = -1;
     items.forEach(function (i, n) { if (i.id === l.itemId) at = n; });
+    if (at >= 0 && l.slide === null && items[at].deckVersion) return { itemId: l.itemId, slide: 0 };
     if (at < 0 || l.slide === null) return { itemId: items[0].id, slide: 0 };
     if (l.slide + 1 < items[at].slides.length) return { itemId: l.itemId, slide: l.slide + 1 };
     return at + 1 < items.length ? { itemId: items[at + 1].id, slide: 0 } : null;

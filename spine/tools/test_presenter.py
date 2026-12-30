@@ -429,6 +429,7 @@ def replace_powerpoint(tmp):
     target = first["made"]
     update = "&replace=" + target + "&version=" + first["service"]["items"][0].get("deckVersion", "legacy")
     welcome = made.change({"command": "service.add", "type": "text", "text": "Welcome"})["made"]
+    made.change({"command": "service.move", "id": welcome, "to": 0})
     made.change({"command": "service.update", "id": target, "title": "Sunday sermon", "advance": 12})
     made.change({"command": "take", "itemId": target, "slide": 1})
     before = made.snapshot()
@@ -440,12 +441,15 @@ def replace_powerpoint(tmp):
     check(upload("&replace=" + welcome)[0] == 400 and upload("&replace=")[0] == 400, "invalid replacements cannot append")
     status, answer = upload(update)
     items = made.state()["service"]["items"]
-    check(status == 200 and answer["made"] == target and [item["id"] for item in items] == [target, welcome],
+    check(status == 200 and answer["made"] == target and [item["id"] for item in items] == [welcome, target],
           "a revised PowerPoint keeps the same item and position instead of appending another deck")
-    check(items[0]["title"] == "Sunday sermon" and items[0]["advance"] == 12 and
-          [s["notes"] for s in items[0]["slides"]] == ["Revised notes"], "replace slides and notes but preserve title and timing")
+    check(items[1]["title"] == "Sunday sermon" and items[1]["advance"] == 12 and
+          [s["notes"] for s in items[1]["slides"]] == ["Revised notes"], "replace slides and notes but preserve title and timing")
     check(made.snapshot()["slide"] is None and made.live["slide"] is None, "a cleared deck stays clear without a stale cursor")
     check(upload(update)[0] == 400, "a stale editor cannot overwrite a newer revision")
+    check(made.snapshot()["next"]["image"] == items[1]["slides"][0]["image"], "the next preview stays with the revised sermon")
+    made.change({"command": "next"})
+    check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
     check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")
 
 

@@ -1267,9 +1267,15 @@ class Presenter:
             return None
         live = self.live
         place = next((n for n, i in enumerate(items) if i["id"] == live["itemId"]), None)
-        if place is None or live["slide"] is None:
+        if place is None:
             return (items[0]["id"], 0) if by > 0 else None
-        slide = live["slide"] + by
+        if live["slide"] is None:
+            # A cleared, replaced deck has no current slide. Resume here, not at service start.
+            if self._deck_version(items[place]) is None:
+                return (items[0]["id"], 0) if by > 0 else None
+            slide = 0 if by > 0 else -1
+        else:
+            slide = live["slide"] + by
         if 0 <= slide < len(self._slides(items[place])):
             return items[place]["id"], slide
         place += 1 if by > 0 else -1
