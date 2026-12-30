@@ -320,3 +320,22 @@ test("a held suggestion cannot turn into a Program cut", async ({ page }) => {
   await page.waitForResponse("**/api/rundown");
   await expect(page.locator("#pg .name")).not.toHaveText("Closing", { timeout: 1000 });
 });
+
+test("another station entering Practice cancels a pending mode press", async ({ page }) => {
+  const address = await start();
+  await page.goto(address);
+  const mode = page.locator("#mode");
+  await expect(mode).toHaveText("OBS control");
+  await mode.focus();
+  await page.keyboard.down("Space");
+  const [url, token] = address.split("#");
+  await page.request.post(new URL("/api/station", url).href, {
+    headers: { "X-Kit-Token": token }, data: { command: "mode", mode: "rehearsal" },
+  });
+  await expect(mode).toHaveText("Practice");
+  await page.keyboard.up("Space");
+  await page.waitForResponse(r => r.url().endsWith("/api/station") && r.request().method() === "GET");
+  await expect(mode).toHaveText("Practice", { timeout: 1000 });
+  await mode.click();
+  await expect(mode).toHaveText("OBS control");
+});

@@ -99,19 +99,7 @@
       + '<span class="note" id="stb-note" hidden></span>';
     holder.replaceChildren(bar);
 
-    var mode = document.getElementById('mode');
-    mode.addEventListener('click', function () {
-      if (!view || changing) return;
-      changing = true;
-      mode.disabled = true;
-      modeRevision++; // Ignore station polls started before this operator's request.
-      var to = view.mode === 'live' ? 'rehearsal' : 'live';
-      ask('POST', '/api/station', { command: 'mode', mode: to }).then(function (a) {
-        if (a.status === 200) { say(''); apply(a.data); }
-        else say(a.data.error || 'The mode did not change.');
-      }).catch(function () { say('Cannot confirm the mode. Check the station before switching.'); })
-        .finally(function () { changing = false; mode.disabled = false; });
-    });
+    bindMode(document.getElementById('mode'));
     document.getElementById('stb-safe').addEventListener('click', function () {
       ask('POST', '/api/safe', {}).then(function (a) { say(a.status === 200 ? '' : (a.data.error || 'Safe scene did not go up.')); })
         .catch(function () { say('The spine did not answer. Put the safe scene up in OBS.'); });
@@ -124,10 +112,36 @@
     n.hidden = !text; n.textContent = text || '';
   }
 
+  function bindMode(mode) {
+    mode.addEventListener('keydown', function (event) {
+      if (event.repeat && event.key === 'Enter') event.preventDefault();
+    });
+    mode.addEventListener('click', function () {
+      if (!view || changing) return;
+      changing = true;
+      mode.disabled = true;
+      modeRevision++; // Ignore station polls started before this operator's request.
+      var to = view.mode === 'live' ? 'rehearsal' : 'live';
+      ask('POST', '/api/station', { command: 'mode', mode: to }).then(function (a) {
+        if (a.status === 200) { say(''); apply(a.data); }
+        else say(a.data.error || 'The mode did not change.');
+      }).catch(function () { say('Cannot confirm the mode. Check the station before switching.'); })
+        .finally(function () { changing = false; mode.disabled = false; });
+    });
+  }
+
   function apply(data) {
+    var remoteChange = !changing && view && view.mode !== data.mode;
     view = data;
     var mode = document.getElementById('mode');
     if (mode) {
+      if (remoteChange) {
+        // Cancel any held gesture before reversing what a click will do.
+        var fresh = mode.cloneNode(false);
+        bindMode(fresh);
+        mode.replaceWith(fresh);
+        mode = fresh;
+      }
       var control = data.mode === 'live';
       mode.textContent = control ? 'OBS control' : 'Practice';
       mode.className = control ? 'control' : 'practice';
