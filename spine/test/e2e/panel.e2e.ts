@@ -326,6 +326,10 @@ test("another station entering Practice cancels a pending mode press", async ({ 
   await page.goto(address);
   const mode = page.locator("#mode");
   await expect(mode).toHaveText("OBS control");
+  // Presenter advances on Space outside the shared station bar.
+  await page.evaluate(() => document.addEventListener("keydown", event => {
+    if (event.key === " " && !(event.target as Element).closest(".stb")) document.body.dataset.advanced = "true";
+  }));
   await mode.focus();
   await page.keyboard.down("Space");
   const [url, token] = address.split("#");
@@ -333,7 +337,9 @@ test("another station entering Practice cancels a pending mode press", async ({ 
     headers: { "X-Kit-Token": token }, data: { command: "mode", mode: "rehearsal" },
   });
   await expect(mode).toHaveText("Practice");
+  await page.keyboard.down("Space");
   await page.keyboard.up("Space");
+  await expect(page.locator("body")).not.toHaveAttribute("data-advanced", "true", { timeout: 500 });
   await page.waitForResponse(r => r.url().endsWith("/api/station") && r.request().method() === "GET");
   await expect(mode).toHaveText("Practice", { timeout: 1000 });
   await mode.click();

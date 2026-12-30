@@ -112,10 +112,22 @@
     n.hidden = !text; n.textContent = text || '';
   }
 
+  // Replacing a focused mode button sends further repeats to the page. Keep them
+  // out of station shortcuts such as Presenter's Space to advance.
+  var modeKeys = new Set();
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (!event.repeat) {
+      if (event.target.id === 'mode') modeKeys.add(event.key);
+      else modeKeys.delete(event.key);
+    } else if (modeKeys.has(event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener('keyup', function (event) { modeKeys.delete(event.key); }, true);
+
   function bindMode(mode) {
-    mode.addEventListener('keydown', function (event) {
-      if (event.repeat && event.key === 'Enter') event.preventDefault();
-    });
     mode.addEventListener('click', function () {
       if (!view || changing) return;
       changing = true;
