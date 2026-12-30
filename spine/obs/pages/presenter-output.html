@@ -288,7 +288,15 @@
   }
   setInterval(tick, 1000);
   window.addEventListener('resize', function () { shown.words = null; if (last) draw(last); });
-  poll();
+  if (silent && window.frameElement && window.parent.monitorSnapshot) {
+    function updateMonitor(live) {
+      $('lost').classList.toggle('on', !live);
+      if (live) draw(live);
+    }
+    document.addEventListener('showtime:monitor', function (event) { updateMonitor(event.detail); });
+    var first = window.parent.monitorSnapshot();
+    if (first) updateMonitor(first);
+  } else poll();
 })();
 </script>
 </body>

@@ -477,6 +477,7 @@
 
   // Navigation only. Never take a slide or fire its cues.
   $('locate').addEventListener('click', function () {
+    if (main.classList.contains('enlarged')) enlarge(false);
     chosen = state.live.itemId;
     drawService(); drawItem();
     var tile = $('grid').querySelector('.onair');
@@ -491,8 +492,12 @@
   function drawRight() {
     var l = state.live, liveItem = l.itemId && item(l.itemId);
     var key = encodeURIComponent(state.outputKey);
-    var src = '/obs/pages/presenter-output.html?screen=audience&muted=1#' + key;
-    if ($('liveframe').getAttribute('src') !== src) $('liveframe').setAttribute('src', src);
+    function monitor(frame, screen) {
+      var src = '/obs/pages/presenter-output.html?screen=' + screen + '&muted=1#' + key;
+      if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+    }
+    monitor($('liveframe'), 'audience');
+    monitor($('stageframe'), 'stage');
     var slide = liveItem && l.slide !== null ? liveItem.slides[l.slide] : null;
     $('livebox').classList.toggle('active', !!slide && l.showing && !l.black);
     $('locate').hidden = !slide || !l.showing || l.black;
@@ -585,8 +590,24 @@
     note('This song has no ' + (number ? 'verse ' + number : kind) + '.');
   }
 
+  var main = document.querySelector('main');
+  function enlarge(on) {
+    main.classList.toggle('enlarged', on);
+    $('zoomMonitors').setAttribute('aria-expanded', String(on));
+    $('zoomMonitors').setAttribute('aria-label', on ? 'Restore monitors' : 'Enlarge monitors');
+    $('zoomMonitors').textContent = on ? 'Restore ↙' : 'Enlarge ↗';
+    main.scrollTop = $('right').scrollTop = 0;
+    $('monitors').scrollIntoView({ block: 'nearest' });
+  }
+  $('zoomMonitors').addEventListener('click', function () { enlarge(!main.classList.contains('enlarged')); });
+
   document.addEventListener('keydown', function (e) {
     var t = e.target;
+    if (e.key === 'Escape' && main.classList.contains('enlarged') && !document.querySelector('dialog[open]')) {
+      enlarge(false);
+      $('zoomMonitors').focus();
+      return;
+    }
     if (document.querySelector('dialog[open]') || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'))) return;
     if (t && t.closest && t.closest('.stb')) return;   // the shared bar's buttons and links keep their own keys
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -610,7 +631,7 @@
     }
   });
   // After a pointer click Space resumes advancing. Keyboard users keep button focus.
-  ['back', 'back2', 'next', 'next2', 'clearslide', 'clearmedia', 'clearall'].forEach(function (id) {
+  ['zoomMonitors', 'back', 'back2', 'next', 'next2', 'clearslide', 'clearmedia', 'clearall'].forEach(function (id) {
     $(id).addEventListener('click', function (event) { if (event.detail) this.blur(); });
   });
   $('next').addEventListener('click', function () { step(1); });
@@ -1208,11 +1229,25 @@
   // ---- keeping up ----
   // The live call waits until something changes, then the whole state is read again.
   function load() { return call('GET', '/api/presenter').then(function (s) { since = s.rev; show(s); }); }
+  // Both muted previews share this long poll. Independent output tabs still poll on their own.
+  // Opening several screens otherwise consumes the browser's six connections and can stall Next.
+  var snapshot = null;
+  function publish(live) {
+    snapshot = live;
+    ['liveframe', 'stageframe'].forEach(function (id) {
+      var target = $(id).contentDocument;
+      if (target) target.dispatchEvent(new CustomEvent('showtime:monitor', { detail: live }));
+    });
+  }
+  window.monitorSnapshot = function () { return snapshot; };
   function watch() {
-    fetch('/api/presenter/live?since=' + since, { headers: { 'X-Kit-Token': token }, cache: 'no-store' })
+    fetch('/api/presenter/live?since=' + (snapshot ? snapshot.rev : 0), { headers: { 'X-Kit-Token': token }, cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (live) { if (live.rev !== since) return load(); })
-      .then(watch, function () { note('Lost the spine. Trying again…'); setTimeout(function () { load().then(function () { note(''); }, function () {}).then(watch); }, 1500); });
+      .then(function (live) {
+        if (!snapshot || snapshot.rev !== live.rev) publish(live);
+        if (live.rev !== since) return load();
+      })
+      .then(watch, function () { publish(null); note('Lost the spine. Trying again…'); setTimeout(function () { load().then(function () { note(''); }, function () {}).then(watch); }, 1500); });
   }
   // Next service item moves every station: when the service order moves on, Presenter opens the item
   // that goes with it, ready to show. Nothing goes on the screens until someone takes a slide.

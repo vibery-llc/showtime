@@ -7,6 +7,7 @@
  *   coloured slides and the CCLI line on the first slide.
  * - A click on a slide puts it on the audience screen; Space moves on, across items; C jumps to the
  *   chorus; F2 clears the slide; F1 clears everything.
+ * - Silent audience and confidence monitors stay in sync as the operator enlarges them and advances live slides.
  * - The stage display shows what is on screen, what is next, and the stage message.
  * - The lyrics screen draws the words on a band over a clear background, for OBS.
  * - A lighting cue set on the chorus is shown on its tile and listed as tried when the chorus is taken.
@@ -735,6 +736,49 @@ test("style thumbnails follow the backdrop and revert when it is removed", async
   await expect.poll(previews).not.toEqual(night);
   await page.locator("#removeVideo").click();
   await expect.poll(previews).toEqual(original);
+});
+
+test("Presenter monitors show both actual outputs, enlarge together and follow live changes", async ({ page }) => {
+  const { base, token } = await start();
+  const failures: string[] = [];
+  page.on("pageerror", e => failures.push(e.message));
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await page.locator("#importsongs").setInputFiles({ name: "horizon.cho", mimeType: "text/plain",
+    buffer: Buffer.from("{title: Horizon}\n{key: G}\n{c: Verse 1}\n[G]Daylight breaks\n[D/F#]Across the sky\n\n[Em7]A new horizon") });
+  await page.getByRole("button", { name: "Add Horizon to the service" }).click();
+  await page.locator("#grid .tile").first().click();
+  const audience = page.frameLocator("#liveframe").locator("#words");
+  const stage = page.frameLocator("#stageframe");
+  await expect(audience).toHaveText("Daylight breaks Across the sky");
+  await expect(audience).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("heading", { name: "Confidence" })).toBeInViewport();
+  for (const id of ["liveframe", "stageframe", "next2", "clearall"])
+    await expect(page.locator("#" + id)).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator("#stageframe")).toHaveAttribute("src", /screen=stage&muted=1#/);
+  await expect(stage.locator("#nowlabel")).toContainText("Key G");
+  await expect(stage.locator("#now b")).toHaveText(["G", "D/F#"]);
+  await expect(stage.locator("#then b")).toHaveText(["Em7"]);
+  await page.screenshot({ path: PROOF + "/monitor-laptop.png" });
+  await page.getByRole("button", { name: "Enlarge monitors" }).click();
+  for (const id of ["liveframe", "stageframe"])
+    expect((await page.locator("#" + id).boundingBox())!.width).toBeGreaterThan(480);
+  await page.screenshot({ path: PROOF + "/monitor-wide.png" });
+  await page.locator("#next2").click();
+  await expect(stage.locator("#now b")).toHaveText(["Em7"]);
+  await expect(audience).toHaveText("A new horizon");
+  await page.screenshot({ path: PROOF + "/monitor-next.png" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Enlarge monitors" })).toBeVisible();
+  await page.locator("#clearall").click();
+  await expect(stage.locator("#nowlabel")).toHaveText("Screen clear");
+  await expect(audience).toHaveCSS("opacity", "0");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("button", { name: "Enlarge monitors" }).click();
+  expect(await page.evaluate(() => [innerWidth, innerHeight, document.documentElement.scrollWidth])).toEqual([375,812,375]);
+  await expect(page.locator("#stageframe")).toBeInViewport({ ratio: 0.99 });
+  await page.getByRole("button", { name: "Restore monitors" }).click();
+  expect(failures).toEqual([]);
 });
 
 test("confidence preserves ChordPro positions, transposes slash bass and keeps public lyrics clean", async ({ page }) => {
