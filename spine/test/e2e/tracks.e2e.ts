@@ -1,0 +1,167 @@
+import { test, expect } from "@playwright/test";
+
+// Four seconds of silent PCM. Browser tests never send sound to a device.
+function wav(name: string, seconds = 4) {
+  const size = 16000 * seconds;
+  const buffer = Buffer.alloc(44 + size);
+  buffer.write("RIFF");
+  buffer.writeUInt32LE(size + 36, 4);
+  buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(8000, 24);
+  buffer.writeUInt32LE(16000, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(size, 40);
+  return { name, mimeType: "audio/wav", buffer };
+}
+
+const items = [
+  { id: "a", type: "song", title: "Open Sky", key: "G" },
+  { id: "b", type: "talk", title: "Announcements" },
+  { id: "c", type: "song", title: "Harbor", song: { key: "C" } },
+];
+const manifest = { name: "song.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+  key: "G", markers: [{ at: 0, label: "Intro" }, { at: .5, label: "Slide", slide: 1 }, { at: 1, label: "Verse" }],
+  stems: { "Other.wav": "cue" },
+})) };
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/station", r => r.fulfill({ status: 503, json: {} }));
+  await page.route("**/api/presenter", r => r.fulfill({ json: { service: { items } } }));
+  await page.goto("/obs/pages/tracks.html");
+});
+
+test("rehearses aligned local stems against the service without changing Presenter", async ({ page }) => {
+  const writes: string[] = [];
+  page.on("request", r => { if (r.method() !== "GET") writes.push(r.url()); });
+  const set = page.locator("#setlist");
+  await expect(set).toContainText("Open Sky");
+  await expect(set).not.toContainText("Announcements");
+  await expect(set).toContainText("Harbor");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), wav("01_COUNT-IN.wav"), wav("Other.wav"), manifest]);
+  await expect(page.locator("#lanes canvas")).toHaveCount(3);
+  await expect(page.locator("#monitor")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#lanes button:disabled")).toHaveCount(2);
+  const sections = page.locator("#sections button");
+  await expect(sections).toHaveCount(2);
+  const widths = await sections.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width));
+  expect(widths[1] / widths[0]).toBeCloseTo(3, 1);
+  await sections.nth(1).click();
+  await expect(page.locator("#elapsed")).toHaveText("0:01");
+  await page.locator("#loop").click();
+  await page.locator("#play").click();
+  await expect(page.locator("#elapsed")).toHaveText("0:02");
+  await page.locator("#play").click();
+  await expect(page.locator("#play")).toHaveAccessibleName("Play");
+  await set.getByText("Harbor").click();
+  await expect(page.locator("#play")).toBeDisabled();
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), manifest]);
+  await expect(page.locator("#notice")).toContainText("key");
+  await set.getByText("Open Sky").click();
+  await expect(page.locator("#play")).toBeEnabled();
+  await expect(page.locator("#loop")).toHaveAttribute("aria-pressed", "false");
+  expect(writes).toEqual([]);
+});
+
+test("rejects unaligned stems and keeps the previous take", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("First.wav")]);
+  await expect(page.locator("#play")).toBeEnabled();
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), wav("Keys.wav", 3)]);
+  await expect(page.locator("#notice")).toContainText("length");
+  await expect(page.locator("#lanes")).toContainText("First");
+});
+
+test("changing files disarms monitoring even during an asynchronous decode", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("First.wav")]);
+  await page.locator("#lanes button").click();
+  await expect(page.locator("#monitor")).toBeEnabled();
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function() {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return read.call(this);
+    };
+  });
+  await page.locator("#files").setInputFiles([wav("Second.wav")]);
+  await expect(page.locator("#notice")).toContainText("Reading");
+  expect(await page.locator("#monitor").isDisabled()).toBe(true);
+  await expect(page.locator("#lanes")).toContainText("Second");
+  await expect(page.locator("#monitor")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("restarting a loop from the end starts inside the selected section", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), manifest]);
+  await page.locator("#sections button").last().click();
+  await page.locator("#loop").click();
+  await page.locator("#seek").press("End");
+  await page.locator("#play").click();
+  expect(await page.locator("#elapsed").textContent()).toBe("0:01");
+});
+
+test("jumps to short sections with a keyboard-friendly selector", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), manifest]);
+  await page.locator("#jump").selectOption({ index: 1 }, { timeout: 1200 });
+  await expect(page.locator("#elapsed")).toHaveText("0:01");
+});
+
+test("cue stems show timing but never enter the output graph", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      document.body.dataset.sources = String(Number(document.body.dataset.sources || 0) + 1);
+      return start.apply(this, args);
+    };
+  });
+  await page.locator("#files").setInputFiles([wav("GuideVox.wav"), wav("ClickTrack.wav"), wav("Lead.wav")]);
+  await page.locator("#play").click();
+  expect(await page.locator("body").getAttribute("data-sources")).toBe("1");
+});
+
+test("rejected audio unlock leaves a stopped player ready to retry", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Keyboard.wav")]);
+  await page.evaluate(() => {
+    AudioContext.prototype.resume = async () => { throw Error("Audio device unavailable"); };
+  });
+  await page.locator("#play").click();
+  await expect(page.locator("#notice")).toContainText("Could not start audio", { timeout: 1200 });
+  await expect(page.locator("#play")).toHaveAttribute("aria-label", "Play");
+});
+
+test("MIDI follow status becomes unknown when Presenter disconnects", async ({ page }) => {
+  await expect(page.locator("#followmode")).toContainText("following is off");
+  await page.route("**/api/presenter", r => r.fulfill({ status: 503, json: {} }));
+  await expect(page.locator("#connection")).toContainText("unavailable");
+  await expect(page.locator("#followmode")).toHaveText("Unknown", { timeout: 1000 });
+});
+
+test("monitor only unmutes opted-in music and Stop disarms it", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.evaluate(() => {
+    const create = AudioContext.prototype.createGain;
+    AudioContext.prototype.createGain = function() {
+      const gain = create.call(this);
+      Object.defineProperty(document.body, "mixGain", { configurable: true, get: () => gain.gain.value });
+      return gain;
+    };
+  });
+  await page.locator("#files").setInputFiles([wav("CueVox.wav"), wav("SpokenCues.wav"), wav("Keys.wav")]);
+  await expect(page.locator("#lanes button:disabled")).toHaveCount(2, { timeout: 1500 });
+  await page.locator("#lanes button").last().click();
+  await page.locator("#play").click();
+  await expect(page.locator("body")).toHaveJSProperty("mixGain", 0);
+  await page.locator("#monitor").click();
+  await expect(page.locator("body")).toHaveJSProperty("mixGain", 0.5);
+  await page.locator("#stop").click();
+  await expect(page.locator("#monitor")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("body")).toHaveJSProperty("mixGain", 0);
+});
