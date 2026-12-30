@@ -372,6 +372,22 @@ def capture_command(program, device, system=sys.platform):
     return [program, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "avfoundation", "-i", ":" + device, "-c:a", "pcm_s16le", "-ar", str(RATE), "-f", "wav", "-"]
 
 
+def audio_index(program, device):
+    """AVFoundation interprets numeric prefixes as indices and other names as prefixes.
+    Resolve the Mac picker's exact name against the current audio list on every open.
+    """
+    try:
+        result = subprocess.run([program, "-hide_banner", "-nostdin", "-f", "avfoundation",
+                                 "-list_devices", "true", "-i", ""], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    _, _, audio = result.stderr.decode("utf-8", "replace").partition("AVFoundation audio devices:")
+    matches = [index for index, name in re.findall(r"^\[[^\n]+?\] \[(\d+)\] (.*)$", audio, re.MULTILINE)
+               if name == device]
+    return matches[0] if len(matches) == 1 else None
+
+
 class Ffmpeg:
     """The mixer, heard through ffmpeg. Called with an event that says when to stop, it gives
     ("state", one of CAPTURE_STATES) and ("levels", levels, peaks) until ffmpeg ends. Anything
@@ -408,7 +424,10 @@ class Ffmpeg:
                 yield chunk
 
     def __call__(self, stop):
-        self.device = self.selected()
+        chosen = self.selected()
+        if chosen != self.device:
+            self.device = chosen
+            yield "state", "starting"
         if not self.device:
             yield "state", "no-device"
             return
@@ -419,8 +438,16 @@ class Ffmpeg:
         if not program:
             yield "state", "no-ffmpeg"
             return
+        target = self.device
+        if self.choice is not None and self.choice.is_file():
+            target = audio_index(program, self.device)
+            if target is None or self.selected() != self.device:
+                yield "state", "no-mixer"
+                return
+        if stop.is_set():
+            return
         try:
-            self.process = subprocess.Popen(capture_command(program, self.device), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.process = subprocess.Popen(capture_command(program, target), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
             yield "state", "no-ffmpeg"
             return

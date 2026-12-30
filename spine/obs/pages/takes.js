@@ -137,11 +137,6 @@
       var ways = entry ? [name, entry.call].concat(entry.say || []) : [name];
       return phrase && ways.some(function (way) { return tokens(way).join(' ') === phrase; });
     });
-    if (named.length === 1) {
-      var target = named[0];
-      return target === context.live ? [] : [{ key: 'scene:' + target, action: 'scene', target: target,
-        label: 'Scene: ' + target, why: 'Scene named', heard: quote(line), weight: 0.95 }];
-    }
     var out = [];
     CUES.forEach(function (cue) {
       if (!cue.re.test(line)) return;
@@ -158,6 +153,12 @@
       var scene = (context.scenes || []).filter(function (s) { return s !== context.live && !/^LT: /.test(s) && holds(s + ' ' + callOf(s), cue.words); })[0];
       if (scene) out.push({ key: 'scene:' + scene, action: 'scene', target: scene, label: 'Scene: ' + scene, why: cue.why, heard: quote(line, cue.re), weight: 0.6 });
     });
+    if (named.length === 1) {
+      var target = named[0];
+      if (phrase === tokens(line).join(' ') && out.some(function (s) { return s.action.startsWith('rundown.'); })) return out;
+      return target === context.live ? [] : [{ key: 'scene:' + target, action: 'scene', target: target,
+        label: 'Scene: ' + target, why: 'Scene named', heard: quote(line), weight: 0.95 }];
+    }
     // A camera named, or something it shows, or a word that points at it.
     var said = ' ' + words(line).join(' ') + ' ';
     (context.cameras || []).forEach(function (camera) {

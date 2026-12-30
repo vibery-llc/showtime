@@ -218,7 +218,7 @@
       drawRun(); drawMonitors();
       // Suggested scenes have their own Take buttons. Cancel those gestures too.
       if (priorStudio !== (obs && obs.studio)) drawSuggestions();
-      else drawScenes();
+      else { drawScenes(); drawCameras(); }
     }).catch(function () { obs = null; drawHealth(); });
   }
   function pollHealth() {
@@ -378,7 +378,7 @@
     var routed = follow && follow.worshipOnAir && health.obs && health.obs.live === program;
     result.classList.toggle('warn', dark);
     result.textContent = !selected ? '' : dark ? 'No picture from ' + selected + '. Choose another camera.'
-      : selected + ' selected in ' + follow.scene + (staged ? ' · Check Preview before TAKE' : ' · Program: ' + (program || 'unknown'));
+      : selected + ' selected in ' + follow.scene + (staged ? ' · In Preview' : ' · Program: ' + (program || 'unknown'));
     preview.hidden = routed || !selected || dark || !obs || !obs.connected || !obs.studio || staged || program === follow.scene;
     preview.textContent = follow ? 'Preview ' + follow.scene : '';
     preview.onclick = function () {

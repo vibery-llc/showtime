@@ -111,3 +111,9 @@ test("a spoken scene name outranks similarly named camera sources without a wake
     assert.equal(Takes.command(line, ctx), null);
   }
 });
+
+test("a bare scene name still offers the next rundown item on the same scene", () => {
+  const next = { itemId: "news", title: "Announcements" };
+  const suggestions = Takes.suggest("Announcements", { next, scenes: ["Announcements"], live: "Announcements" });
+  assert.equal(suggestions[0]?.action, "rundown.next");
+});

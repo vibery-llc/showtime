@@ -83,7 +83,12 @@ async function start(studio = true, localInput = false) {
   // Only the local test executable can capture. Emit a continuous synthetic stereo WAV.
   if (localInput) writeFileSync(join(folder, "ffmpeg"), `#!/usr/bin/env python3
 import sys, time, wave
-assert sys.argv[sys.argv.index("-i")+1] == ":Test console"
+if "-list_devices" in sys.argv:
+    print("[AVFoundation indev @ 0x0] AVFoundation audio devices:", file=sys.stderr)
+    for i, name in enumerate(["1 USB Pro", "Mic", "1 USB", "Twin", "Twin"]):
+        print(f"[AVFoundation indev @ 0x0] [{i}] {name}", file=sys.stderr)
+    sys.exit(1)
+assert sys.argv[sys.argv.index("-i")+1] == ":2"
 out = wave.open(sys.stdout.buffer, "wb")
 out.setparams((2, 2, 48000, 4800000, "NONE", "NONE"))
 while True:
@@ -441,8 +446,10 @@ test("the Mac mixer choice starts and stops metering without restarting OBS or t
   await expect.poll(async () => (await capture()).state).toBe("no-device");
   await expect(page.locator("#health")).toContainText("Mixer input", { timeout: 8000 });
   const select = (device: string) => writeFileSync(join(folder, "media/mixer-input.json"), JSON.stringify({device}));
-  select("Test console");
-  await expect.poll(capture, { timeout: 10000 }).toEqual({device: "Test console", count: 2, state: "listening"});
+  select("1 USB");
+  await expect.poll(capture, { timeout: 10000 }).toEqual({device: "1 USB", count: 2, state: "listening"});
+  select("Twin");
+  await expect.poll(capture, { timeout: 10000 }).toEqual({device: "Twin", count: 0, state: "no-mixer"});
   select("");
   await expect.poll(capture, { timeout: 10000 }).toEqual({device: "", count: 0, state: "no-device"});
 });
