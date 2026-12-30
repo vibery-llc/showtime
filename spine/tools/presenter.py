@@ -120,6 +120,12 @@ DEFAULT_SETTINGS = {
     "looks": [],
     "midi": {"output": "", "input": "", "inputMode": "off", "inputChannel": 0, "slideFrom": "note", "base": 0, "map": []},
 }
+TEXT_LOOKS = [
+    {"name": "Twilight", "font": "system-ui", "color": "#ffffff", "background": "#182641"},
+    {"name": "Paper", "font": "Georgia", "color": "#153b32", "background": "#f6f0e3"},
+    {"name": "Terracotta", "font": "Georgia", "color": "#fff4e5", "background": "#793b29"},
+    {"name": "Midnight", "font": "system-ui", "color": "#d4fbe9", "background": "#091217"},
+]
 INPUT_COMMANDS = ("next", "back", "clear", "clear-slide", "clear-media")
 
 
@@ -969,6 +975,7 @@ class Presenter:
         self._bible_text = {}    # id -> the translation's verses, read when first needed
         self.bibles = self._bible_list()   # [{id, name, abbreviation}]
         self.heard = []          # passages named in the transcript lately, newest first
+        self._cleared_text_theme = None
         self.cues_sent = []      # the last few cues, for the page
         self.midi_heard = None   # the last MIDI message heard, for learning
         if midi is not None:
@@ -988,6 +995,14 @@ class Presenter:
 
     def _save_service(self):
         write_json(self.folder / "service.json", self.service)
+
+    def _replace_revision(self, original, revision):
+        """Write first so a failed save preserves the previous item and playback cursor."""
+        service = dict(self.service, items=[revision if old is original else old for old in self.service["items"]])
+        write_json(self.folder / "service.json", service)
+        self.service = service
+        if self.live["itemId"] == original["id"]:
+            self.live.update(slide=None, since=None, at=None)
 
     def _changed(self):
         self.rev += 1
@@ -1187,6 +1202,8 @@ class Presenter:
                     entry["deckVersion"] = version
                 else:
                     entry.pop("deckVersion", None)
+                if item["type"] == "text":
+                    entry["textVersion"] = item.get("textVersion", "legacy")
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
@@ -1205,6 +1222,7 @@ class Presenter:
                 "service": {"title": self.service.get("title", ""), "items": items},
                 "live": dict(self.live),
                 "settings": {k: v for k, v in self.settings.items() if k != "outputKey"},
+                "textLooks": self._text_looks(),
                 "outputKey": self.output_key,
                 "midi": self._midi_state(),
                 "planningCenter": self._pco_ready(),
@@ -1288,14 +1306,30 @@ class Presenter:
             "until": live.get("until") if slide and slide.get("countdown") else None, "now": self.clock(),
         }
 
+    def _text_looks(self):
+        custom = self.settings.get("looks", [])
+        names = {look["name"] for look in custom}
+        return custom + [look for look in TEXT_LOOKS if look["name"] not in names]
+
+    def _check_text_look(self, name):
+        if name != "" and not any(look["name"] == name for look in self._text_looks()):
+            raise PresenterError("That text theme is unavailable. Choose another theme.")
+        return name
+
     def _theme_for(self, item):
-        """The audience screen's look: the settings' theme, with a song's chosen look laid over it."""
+        """Layer the song or text item's chosen look over the service theme."""
         theme = self.settings["theme"]
         if item and item["type"] == "song":
-            song = self.songs.get(item["songId"])
-            name = song.get("look") if song else ""
-            look = next((x for x in self.settings.get("looks", []) if x["name"] == name), None) if name else None
-            if look:
+            source = self.songs.get(item["songId"]) or {}
+            looks = self.settings.get("looks", [])
+        elif item and item["type"] == "text":
+            if not self.live["showing"]:
+                return self._cleared_text_theme or theme
+            source, looks = item, self._text_looks()
+        else:
+            return theme
+        for look in looks:
+            if look["name"] == source.get("look"):
                 return dict(theme, **{k: v for k, v in look.items() if k != "name"})
         return theme
 
@@ -1359,6 +1393,7 @@ class Presenter:
         if entering or self.live["since"] is None:
             self.live["since"] = self.clock()
         chosen = slides[slide]
+        self._cleared_text_theme = None
         now = self.clock()
         self.live.update(itemId=item_id, slide=slide, showing=True, black=False, take=self.live.get("take", 0) + 1, at=now,
                          until=countdown_end(chosen["countdown"], now) if chosen.get("countdown") else None)
@@ -1379,8 +1414,8 @@ class Presenter:
         if place is None:
             return (items[0]["id"], 0) if by > 0 else None
         if live["slide"] is None:
-            # A cleared, replaced deck has no current slide. Resume here, not at service start.
-            if self._deck_version(items[place]) is None:
+            # A cleared revision has no current slide. Resume at its first slide.
+            if self._deck_version(items[place]) is None and items[place]["type"] != "text":
                 return (items[0]["id"], 0) if by > 0 else None
             slide = 0 if by > 0 else -1
         else:
@@ -1485,8 +1520,13 @@ class Presenter:
 
     def _clear(self, layer):
         if layer == "all":
+            self._cleared_text_theme = None
             self.live.update(showing=False, media=None, black=True)
         elif layer == "slide":
+            # Hide the words, retaining the actual background even if the item is edited.
+            item = self._item(self.live["itemId"])
+            if self.live["showing"] and item and item["type"] == "text":
+                self._cleared_text_theme = dict(self._theme_for(item))
             self.live["showing"] = False
         elif layer == "media":
             self.live["media"] = None
@@ -1693,14 +1733,7 @@ class Presenter:
                 raise PresenterError("Clear the screen or show another item before updating this PowerPoint.")
             if item.get("cues"):
                 raise PresenterError("Remove the slide cues before updating, then assign them to the revised slides.")
-            # Commit the new service to disk before changing in-memory state or the cursor.
-            revision = dict(item, pictures=pictures, deckVersion=new_id())
-            items = [revision if old is item else old for old in self.service["items"]]
-            service = dict(self.service, items=items)
-            write_json(self.folder / "service.json", service)
-            self.service = service
-            if self.live["itemId"] == item_id:
-                self.live.update(slide=None, since=None, at=None)
+            self._replace_revision(item, dict(item, pictures=pictures, deckVersion=new_id()))
             self._changed()
             return item_id
 
@@ -2056,7 +2089,7 @@ def do_service_add(self, asked, cues):
         if not isinstance(title, str) or len(title) > 120:
             raise PresenterError("The title is too long.")
         item = {"type": "text", "title": title.strip() or "Text", "slides": text_slides(asked.get("text", "")), "cues": {},
-                "style": check_style(asked.get("style", "full"))}
+                "look": self._check_text_look(asked.get("look", "")), "style": check_style(asked.get("style", "full"))}
     elif kind in ("picture", "video"):
         name = asked.get("file")
         if self.media_file(name) is None:
@@ -2113,10 +2146,25 @@ def do_service_add(self, asked, cues):
     asked["_id"] = item["id"]
 
 
+def _check_text_version(item, asked):
+    if item["type"] == "text" and asked.get("textVersion", "legacy") != item.get("textVersion", "legacy"):
+        raise PresenterError("The text changed. Reopen the item and try again.")
+
+
 def do_service_update(self, asked, cues):
     item = self._item(_need_id(asked))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
+    editing = item["type"] == "text" and any(k in asked for k in ("title", "text", "style", "look"))
+    if editing:
+        _check_text_version(item, asked)
+        if self.live["itemId"] == item["id"] and self.live["showing"]:
+            raise PresenterError("Clear the slides before changing this item.")
+        # Stage the entire edit before replacing anything, even if a later field fails validation.
+        original = item
+        item = dict(item, textVersion=new_id())
+        if "look" in asked:
+            item["look"] = self._check_text_look(asked["look"])
     if "title" in asked and item["type"] != "song":
         if not isinstance(asked["title"], str) or len(asked["title"]) > 120:
             raise PresenterError("The title is too long.")
@@ -2125,8 +2173,13 @@ def do_service_update(self, asked, cues):
         if item["type"] != "text":
             raise PresenterError("Only a text item has text.")
         slides = text_slides(asked["text"])
-        if item.get("cues"):
-            item["cues"] = move_cues(item["cues"], item.get("slides", []), slides)   # each cue follows its slide's words
+        before = item.get("slides", [])
+        if item.get("cues") and slides != before:
+            for key in item["cues"]:
+                words = before[int(key)]
+                if before.count(words) != 1 or slides.count(words) != 1:
+                    raise PresenterError("Remove the affected slide cue before changing or duplicating its words.")
+            item["cues"] = move_cues(item["cues"], before, slides)
         item["slides"] = slides
     if "key" in asked:
         key = asked["key"]
@@ -2178,6 +2231,9 @@ def do_service_update(self, asked, cues):
     if "cue" in asked:
         item["cue"] = check_cue(asked["cue"])
     live = self.live
+    if editing:
+        self._replace_revision(original, item)
+        return
     if live["itemId"] == item["id"] and live["slide"] is not None and live["slide"] >= len(self._slides(item)):
         live.update(slide=None, showing=False)
     self._save_service()
@@ -2195,9 +2251,7 @@ def do_service_move(self, asked, cues):
 
 
 def do_service_remove(self, asked, cues):
-    item = self._item(_need_id(asked))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked, "id")
     if self.live["itemId"] == item["id"] and self.live["showing"]:
         raise PresenterError("Clear the slide before removing the item that is live.")
     self.service["items"].remove(item)
@@ -2218,11 +2272,12 @@ def do_service_new(self, asked, cues):
     self._save_service()
 
 
-def _slide_target(self, asked):
-    """Check the rendered revision under the change lock before using a slide number."""
-    item = self._item(_need_id(asked, "itemId"))
+def _slide_target(self, asked, key="itemId"):
+    """Check the rendered revision under the change lock before a destructive or live action."""
+    item = self._item(_need_id(asked, key))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
+    _check_text_version(item, asked)
     version = self._deck_version(item)
     if version is not None and asked.get("deckVersion", "legacy") != version:
         raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")

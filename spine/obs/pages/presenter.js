@@ -42,15 +42,15 @@
     if (!items.length) return null;
     var l = state.live, at = -1;
     items.forEach(function (i, n) { if (i.id === l.itemId) at = n; });
-    if (at >= 0 && l.slide === null && items[at].deckVersion) return { itemId: l.itemId, slide: 0 };
+    if (at >= 0 && l.slide === null && (items[at].deckVersion || items[at].type === 'text')) return { itemId: l.itemId, slide: 0 };
     if (at < 0 || l.slide === null) return { itemId: items[0].id, slide: 0 };
     if (l.slide + 1 < items[at].slides.length) return { itemId: l.itemId, slide: l.slide + 1 };
     return at + 1 < items.length ? { itemId: items[at + 1].id, slide: 0 } : null;
   }
 
   // the theme with a song's look laid over it, as the audience screen draws it
-  function themeFor(lookName) {
-    var theme = state.settings.theme, look = (state.settings.looks || []).filter(function (l) { return l.name === lookName; })[0];
+  function themeFor(lookName, looks) {
+    var theme = state.settings.theme, look = (looks || state.settings.looks || []).filter(function (l) { return l.name === lookName; })[0];
     return look ? Object.assign({}, theme, look) : theme;
   }
 
@@ -61,6 +61,7 @@
     var first = !state;
     if (first) $('songLibrary').open = !s.service.items.length;
     state = s;
+    $('mediaWarning').hidden = !(s.live.media || s.settings.theme.backgroundMedia);
     if (chosen && !item(chosen)) chosen = null;
     // On first load the service order wins over whatever is still on screen from before.
     if (first && serviceNow && item(serviceNow)) chosen = serviceNow;
@@ -131,7 +132,7 @@
       ask('Remove “' + it.title + '” from this service?', 'Remove', function () {
         // The row that opened the dialog is about to disappear.
         editService.focus();
-        act({command:'service.remove', id:it.id}).catch(function () {});
+        act({command:'service.remove', id:it.id, textVersion:it.textVersion, deckVersion:it.deckVersion}).catch(function () {});
       });
     });
     return tools;
@@ -233,19 +234,43 @@
     var focus = document.activeElement;
     var typing = focus && (focus.id === 'orderinput' || focus.id === 'advanceinput') && head.dataset.item === chosen
       ? { id: focus.id, value: focus.value, start: focus.selectionStart, end: focus.selectionEnd } : null;
+    // A background refresh must not turn Space on an editor control into Next.
+    var restore = focus && head.contains(focus) && head.dataset.item === chosen;
+    var expanded = head.dataset.item === chosen && head.querySelector('details[open]');
     head.dataset.item = chosen || '';
     head.replaceChildren();
     var h = document.createElement('h2'); h.id = 'itemtitle';
     if (it && state.live.showing && !state.live.black && it.id !== state.live.itemId) h.className = 'browsing';
     h.textContent = it ? it.title : 'Choose an item in the service';
+    $('takeHint').hidden = !it || !it.slides.length;
+    if (it) {
+      var context = document.createElement('div'); context.className = 'context';
+      context.textContent = (it.deckVersion ? 'PowerPoint' : it.type) + ' · ' + it.slides.length +
+        (it.slides.length === 1 ? ' slide' : ' slides') + (it.look ? ' / ' + it.look : '');
+      head.appendChild(context);
+    }
     head.appendChild(h);
+    function options(label) {
+      var details = document.createElement('details'), summary = document.createElement('summary');
+      summary.textContent = label;
+      var fields = document.createElement('div'); fields.className = 'optionFields';
+      details.open = !!expanded;
+      details.append(summary, fields);
+      head.appendChild(details);
+      return fields;
+    }
     grid.replaceChildren();
     if (!it) return;
     if (it.type === 'song') {
-      drawSongHead(it, head, typing);
+      var fields = options('Arrangement');
+      drawSongHead(it, fields, typing);
+      head.insertBefore(fields.querySelector('.editSong'), fields.parentElement);
     } else if (it.type === 'text' || it.type === 'pictures') {
       if (it.type === 'text') {
         var change = document.createElement('button'); change.type = 'button'; change.textContent = 'Edit text';
+        change.id = 'editText';
+        change.disabled = state.live.showing && state.live.itemId === it.id;
+        if (change.disabled) change.title = 'Clear this slide or show another item to edit the text.';
         change.addEventListener('click', function () { openText(it); });
         head.appendChild(change);
       }
@@ -259,7 +284,7 @@
       var again = document.createElement('input'); again.type = 'checkbox'; again.checked = !!it.loop; again.id = 'loopinput';
       again.addEventListener('change', function () { act({ command: 'service.update', id: it.id, loop: again.checked }); });
       round.append(again, document.createTextNode(' Loop'));
-      head.append(every, round);
+      options(it.advance ? 'Slide options · ' + it.advance + 's' : 'Slide options').append(every, round);
       if (typing && typing.id === 'advanceinput') { secs.value = typing.value; secs.focus(); }
     } else if (it.type === 'countdown') {
       var set = document.createElement('button'); set.type = 'button'; set.textContent = 'Edit countdown';
@@ -272,17 +297,22 @@
       loop.append(box, document.createTextNode(' Loop'));
       head.appendChild(loop);
     }
+    if (restore && !typing) {
+      var target = focus.id && $(focus.id);
+      if (!target || target.disabled) target = head.querySelector('summary');
+      if (target) target.focus({preventScroll:true});
+    }
     var next = upNext();
     if (!it.slides.length) {
       var empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = it.missing ? 'This song is no longer in the library.' : 'This item has no slides.';
       grid.appendChild(empty);
     }
-    var theme = themeFor(it.type === 'song' && it.song ? it.song.look : '');
+    var theme = it.type === 'text' ? themeFor(it.look, state.textLooks) : themeFor(it.song && it.song.look);
     it.slides.forEach(function (slide, n) {
       var tile = document.createElement('button');
       tile.type = 'button';
       tile.className = 'tile' + (isLive(it.id, n) ? ' onair' : next && next.itemId === it.id && next.slide === n ? ' upnext' : '');
-      tile.setAttribute('aria-label', 'Slide ' + (n + 1) + ', ' + slide.label + (isLive(it.id, n) ? ', on screen' : ''));
+      tile.setAttribute('aria-label', 'Slide ' + (n + 1) + ', ' + slide.label + (slide.text ? ', ' + slide.text : '') + (isLive(it.id, n) ? ', on screen' : ''));
       var pic = document.createElement('div'); pic.className = 'pic';
       pic.style.background = theme.background; pic.style.color = theme.color; if (theme.font) pic.style.fontFamily = theme.font;
       if (slide.image) { var img = document.createElement('img'); img.src = media(slide.image); img.alt = ''; img.loading = 'lazy'; pic.appendChild(img); }
@@ -294,18 +324,20 @@
         slide.parallel.forEach(function (p) { var col = document.createElement('div'); var b = document.createElement('b'); b.textContent = p.name; col.append(b, document.createTextNode(p.text)); pic.appendChild(col); });
       }
       else { pic.textContent = theme.uppercase ? slide.text.toUpperCase() : slide.text; }
-      var bar = document.createElement('div'); bar.className = 'bar'; bar.style.background = slide.color;
+      var bar = document.createElement('div'); bar.className = 'bar'; bar.style.borderColor = slide.color;
       var label = document.createElement('span'); label.textContent = slide.label + ' '; var num = document.createElement('span'); num.className = 'n'; num.textContent = n + 1; label.appendChild(num);
       var cue = document.createElement('span'); cue.className = 'cue'; cue.textContent = cueText(slide.cue) || '♪+'; cue.title = 'Set the lighting cue';
       cue.addEventListener('click', function (e) { e.stopPropagation(); openCue(it, n, slide); });
-      bar.append(label, cue);
+      var indicator = document.createElement('span'); indicator.className = 'indicator';
+      indicator.textContent = tile.classList.contains('onair') ? 'On screen' : tile.classList.contains('upnext') ? 'Up next' : '';
+      bar.append(label, indicator, cue);
       if (it.type === 'song' && !it.missing) {
         var pen = document.createElement('span'); pen.className = 'pen'; pen.textContent = '✎'; pen.title = 'Edit this slide\'s words';
         pen.addEventListener('click', function (e) { e.stopPropagation(); openSlide(it, slide); });
         bar.appendChild(pen);
       }
       tile.append(pic, bar);
-      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n, deckVersion: it.deckVersion }).catch(function () {}); });
+      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n, deckVersion: it.deckVersion, textVersion: it.textVersion }).catch(function () {}); });
       tile.addEventListener('contextmenu', function (e) { e.preventDefault(); openCue(it, n, slide); });
       grid.appendChild(tile);
     });
@@ -349,6 +381,7 @@
 
   function drawSongHead(it, head, typing) {
     var edit = button('Edit song', 'All the words, in the song editor', function () { openSong(it.songId); });
+    edit.className = 'editSong';
     if (it.missing || !it.song) { head.appendChild(edit); return; }
     var song = it.song, names = Object.keys(song.arrangements);
     var pickBox = document.createElement('label'); pickBox.className = 'row';
@@ -461,6 +494,7 @@
     var src = '/obs/pages/presenter-output.html?screen=audience&muted=1#' + key;
     if ($('liveframe').getAttribute('src') !== src) $('liveframe').setAttribute('src', src);
     var slide = liveItem && l.slide !== null ? liveItem.slides[l.slide] : null;
+    $('livebox').classList.toggle('active', !!slide && l.showing && !l.black);
     $('locate').hidden = !slide || !l.showing || l.black;
     $('livelabel').textContent = l.black ? 'Cleared' : slide && l.showing ?
       liveItem.title + ' · ' + cueLabel(liveItem, slide, l.slide) : slide ? 'Slide cleared' : '';
@@ -566,7 +600,7 @@
     }
     if ($('left').contains(t) && (k === ' ' || !$('serviceTools').hidden)) return;
     // Let Space activate the focused navigation or update button without advancing output.
-    if (k === ' ' && (t === $('locate') || (t.closest && t.closest('.deckUpdate')))) return;
+    if (k === ' ' && t.closest && t.closest('summary, button, a')) return;
     if (k === ' ' || k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); step(1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); step(-1); }
     else if (/^[1-9]$/.test(k)) { e.preventDefault(); jump('verse', +k); }
@@ -574,6 +608,10 @@
       var kinds = { c: 'chorus', b: 'bridge', p: 'prechorus', t: 'tag', i: 'intro', o: 'outro', e: 'ending', r: 'refrain' };
       if (kinds[k.toLowerCase()]) { e.preventDefault(); jump(kinds[k.toLowerCase()]); }
     }
+  });
+  // After a pointer click Space resumes advancing. Keyboard users keep button focus.
+  ['back', 'back2', 'next', 'next2', 'clearslide', 'clearmedia', 'clearall'].forEach(function (id) {
+    $(id).addEventListener('click', function (event) { if (event.detail) this.blur(); });
   });
   $('next').addEventListener('click', function () { step(1); });
   $('next2').addEventListener('click', function () { step(1); });
@@ -583,7 +621,7 @@
   $('clearslide').addEventListener('click', function () { clear('slide'); });
   $('clearmedia').addEventListener('click', function () { clear('media'); });
   $('search').addEventListener('input', drawLibrary);
-  $('messageform').addEventListener('submit', function (e) { e.preventDefault(); act({ command: 'message', text: $('message').value }); $('message').blur(); });
+  $('messageform').addEventListener('submit', function (e) { e.preventDefault(); act({ command: 'message', text: $('message').value }); if (this.contains(document.activeElement)) document.activeElement.blur(); });
   $('clearmessage').addEventListener('click', function () { $('message').value = ''; act({ command: 'message', text: '' }); });
   $('newservice').addEventListener('click', function () {
     var start = function () {
@@ -825,23 +863,142 @@
   });
 
   // ---- text items ----
-  var textItem = null;
+  // A draft belongs to the dialog, independent of selection and live poll redraws.
+  var textItem, draftSlides, draftIndex, draftUndo;
+  var textBody = $('textbody'), textDialog = $('textdialog'), textLook = $('textlook');
+  function previewText() {
+    if (!textDialog.open) return;
+    var theme = themeFor(textLook.value, state.textLooks);
+    var box = $('textpreview'), words = document.createElement('div'), text = draftSlides[draftIndex];
+    box.style.backgroundColor = theme.background;
+    box.replaceChildren(words);
+    if ($('textstyle').value === 'lower') {
+      $('texthelp').textContent = 'Put the name on the first line and the details below.';
+      var lines = text.split('\n'), label = document.createElement('span'), name = document.createElement('b');
+      words.className = 'lower';
+      name.textContent = lines.shift();
+      label.append(name, lines.join('\n'));
+      words.append(label);
+      return;
+    }
+    $('texthelp').textContent = 'Paste multiple slides separated by blank lines.';
+    words.textContent = theme.uppercase ? text.toUpperCase() : text;
+    words.style.color = theme.color;
+    words.style.fontFamily = theme.font;
+    if (theme.shadow) words.style.textShadow = '0 .06em .18em rgba(0,0,0,.85)';
+    words.style.alignContent = { top: 'start', bottom: 'end' }[theme.position] || 'center';
+    if (theme.position === 'bottom') words.style.paddingBottom = '9cqh';
+    // Match the audience screen's fit using the preview height in place of vh.
+    var size = theme.size || 7;
+    words.style.fontSize = size + 'cqh';
+    for (var i = 0; i < 40 && (words.scrollHeight > words.clientHeight + 1 || words.scrollWidth > words.clientWidth + 1); i++) {
+      size *= .93;
+      words.style.fontSize = size + 'cqh';
+    }
+  }
+  new ResizeObserver(previewText).observe($('textpreview'));
+  textLook.onchange = $('textstyle').onchange = previewText;
+
+  function slideOption(index) {
+    return (index + 1) + ' · ' + (draftSlides[index].trim().slice(0, 45) || 'Empty slide');
+  }
+  function editTextAt(index) {
+    draftIndex = index;
+    textBody.value = draftSlides[index];
+    var jump = $('textjump');
+    jump.replaceChildren();
+    draftSlides.forEach(function (_, i) { jump.add(new Option(slideOption(i), i)); });
+    jump.selectedIndex = index;
+    $('textposition').textContent = 'Slide ' + (index + 1) + ' of ' + draftSlides.length;
+    $('textprev').disabled = $('textearlier').disabled = index === 0;
+    $('textnext').disabled = $('textlater').disabled = index === draftSlides.length - 1;
+    $('textdelete').disabled = draftSlides.length === 1;
+    $('textundo').disabled = !draftUndo.length;
+    previewText();
+  }
+  function rememberSlides() {
+    if (draftUndo.length >= 30) draftUndo.shift();
+    draftUndo.push({ slides: draftSlides.slice(), index: draftIndex });
+    $('textundo').disabled = false;
+  }
+  $('textundo').onclick = function () {
+    var previous = draftUndo.pop();
+    draftSlides = previous.slides;
+    editTextAt(previous.index);
+  };
+  textBody.oninput = function (event) {
+    rememberSlides();
+    var slides = textBody.value.split(/\n\s*\n/).filter(function (s) { return s.trim(); });
+    // A typed blank line continues on the new slide. Pasted outlines start on the first.
+    var split = event.inputType === 'insertLineBreak' && slides.length && /\n\s*\n$/.test(textBody.value);
+    if (split) slides.push('');
+    if (slides.length > 1) {
+      draftSlides.splice(draftIndex, 1, ...slides);
+      editTextAt(draftIndex + (split ? 1 : 0));
+    } else {
+      draftSlides[draftIndex] = textBody.value;
+      $('textjump').options[draftIndex].text = slideOption(draftIndex);
+      previewText();
+    }
+  };
+  $('textjump').onchange = function () { editTextAt(this.selectedIndex); };
+  $('textprev').onclick = function () { editTextAt(draftIndex - 1); };
+  $('textnext').onclick = function () { editTextAt(draftIndex + 1); };
+  $('textinsert').onclick = $('textduplicate').onclick = function () {
+    rememberSlides();
+    draftSlides.splice(draftIndex + 1, 0, this.id === 'textinsert' ? '' : draftSlides[draftIndex]);
+    editTextAt(draftIndex + 1);
+    textBody.focus();
+  };
+  $('textdelete').onclick = function () {
+    rememberSlides();
+    draftSlides.splice(draftIndex, 1);
+    editTextAt(Math.min(draftIndex, draftSlides.length - 1));
+  };
+  $('textearlier').onclick = $('textlater').onclick = function () {
+    rememberSlides();
+    var to = draftIndex + (this.id === 'textearlier' ? -1 : 1);
+    draftSlides.splice(to, 0, draftSlides.splice(draftIndex, 1)[0]);
+    editTextAt(to);
+  };
+
   function openText(it) {
-    textItem = it || null;
+    textItem = it;
+    draftUndo = [];
+    draftSlides = it && it.slides.length ? it.slides.map(function (s) { return s.text; }) : [''];
     $('texterror').textContent = '';
+    $('textheading').textContent = it ? 'Edit slides' : 'New text slides';
     $('texttitle').value = it ? it.title : '';
-    $('textbody').value = it ? it.slides.map(function (s) { return s.text; }).join('\n\n') : '';
     $('textstyle').value = it && it.style === 'lower' ? 'lower' : 'full';
-    $('textdialog').showModal();
+    textLook.replaceChildren(new Option('Service default', ''));
+    state.textLooks.forEach(function (look) { textLook.add(new Option(look.name, look.name)); });
+    if (it && it.look) textLook.value = it.look;
+    textDialog.showModal();
+    editTextAt(0);
   }
   $('addtext').addEventListener('click', function () { openText(null); });
+  $('textcancel').onclick = function () { textDialog.close(); };
+  textDialog.oncancel = function (e) { if ($('textsave').disabled) e.preventDefault(); };
   $('textform').addEventListener('submit', function (e) {
-    if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();
-    var asked = textItem ? { command: 'service.update', id: textItem.id, title: $('texttitle').value, text: $('textbody').value, style: $('textstyle').value }
-                         : { command: 'service.add', type: 'text', title: $('texttitle').value, text: $('textbody').value, style: $('textstyle').value };
-    call('POST', '/api/presenter', asked).then(function (s) { if (s.made) chosen = s.made; show(s); $('textdialog').close(); })
-      .catch(function (err) { $('texterror').textContent = err.message; });
+    if ($('textsave').disabled) return;
+    var empty = draftSlides.findIndex(function (s) { return !s.trim(); });
+    if (empty >= 0) {
+      editTextAt(empty);
+      $('texterror').textContent = 'Add text to slide ' + (empty + 1) + ' or delete it before saving.';
+      textBody.focus();
+      return;
+    }
+    var asked = textItem ? { command: 'service.update', id: textItem.id, textVersion: textItem.textVersion }
+                         : { command: 'service.add', type: 'text' };
+    asked.title = $('texttitle').value;
+    asked.text = draftSlides.join('\n\n');
+    asked.style = $('textstyle').value;
+    asked.look = textLook.value;
+    $('draftfields').disabled = $('textsave').disabled = $('textcancel').disabled = true;
+    call('POST', '/api/presenter', asked).then(function (s) { if (s.made) chosen = s.made; show(s); textDialog.close(); })
+      .catch(function (err) { $('texterror').textContent = err.message; })
+      .finally(function () { $('draftfields').disabled = $('textsave').disabled = $('textcancel').disabled = false; });
   });
 
   // ---- Bible passages ----
@@ -953,7 +1110,7 @@
 
   // ---- cues ----
   function openCue(it, n, slide) {
-    cueFor = { itemId: it.id, slide: n, deckVersion: it.deckVersion };
+    cueFor = { itemId: it.id, slide: n, deckVersion: it.deckVersion, textVersion: it.textVersion };
     $('cueerror').textContent = '';
     $('cuehint').textContent = it.type === 'song'
       ? 'This cue belongs to the song\'s ' + slide.label + ': it goes out each time the ' + slide.label + ' starts, in every service.'
@@ -967,11 +1124,11 @@
   $('cueform').addEventListener('submit', function (e) {
     if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: cueValue() })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, textVersion: cueFor.textVersion, cue: cueValue() })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cueremove').addEventListener('click', function () {
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: null })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, textVersion: cueFor.textVersion, cue: null })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cuetest').addEventListener('click', function () {

@@ -17,6 +17,12 @@ Nothing outside the building controls anything inside it. Commands stay on site.
 | `app/` | The Booth menu bar app for each production Mac, and `app/Showtime`, the SHOWTIME app with on-device listening (Swift, macOS). |
 | `scripts/` | Repository tools, such as the pre-publish check. |
 
+## Run and edit a service
+
+Choose a rundown item to browse its storyboard. The audience keeps seeing the current slide until you choose a slide or advance. **Next** follows the on-screen item while you browse. **Find in grid** brings its storyboard back. Open **Arrangement** for song order and key, **Slide options** for automatic timing, or **Production tools** for stage messages, backgrounds, MIDI and screen addresses.
+
+Choose **+ Add → Text** or **Edit text** to prepare slides. Paste an outline with blank lines between slides. Preview a theme, insert, duplicate, reorder or delete slides, and undo changes before saving. The theme belongs to that text item. Saving does not put the draft on screen. Clear the item or show another item before saving a revision. Remove any affected lighting cues before changing their words. If another operator saved first, copy out your draft before closing and reopening the editor.
+
 ## Sermon slides in Presenter
 
 Choose **+ Add → PowerPoint** to import a .pptx file. For Keynote, choose **File → Export To → PowerPoint** first. The existing Mac converter requires LibreOffice and the Swift toolchain. Import up to 100 slides and 25 MB. Check the rendered images and speaker notes before the service. Animations and embedded video do not play in rendered slides.

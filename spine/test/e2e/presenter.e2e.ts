@@ -131,6 +131,7 @@ test("the presenter imports a song, runs it on the screens, and clears them", as
   await expect(page.locator("#liveframe")).toHaveAttribute("src", /screen=audience&muted=1#/);
 
   // an order the operator is still typing survives a redraw caused by someone else's change
+  await page.locator("#itemhead summary").click();
   await page.locator("#orderinput").click();
   await page.keyboard.type("V1 C");
   await page.request.post(`${base}/api/presenter`, { headers: { "X-Kit-Token": token }, data: { command: "message", text: "hello" } });
@@ -173,6 +174,7 @@ test("the presenter imports a song, runs it on the screens, and clears them", as
   await expect(page.locator("#midistate")).toContainText("MIDI is not available");
   await expect(lyrics.locator("#words span")).toContainText("Great is Thy faithfulness");
 
+  await page.locator("#production > summary").click();
   await page.locator("#message").fill("Two more minutes");
   await page.locator("#messageform button").first().click();
   await expect(stage.locator("#message")).toHaveText("Two more minutes");
@@ -224,6 +226,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await page.goto(`${base}/obs/pages/presenter.html#${token}`);
   await page.locator("#importsongs").setInputFiles(join(folder, "song.txt"));
   await page.getByRole("button", { name: "Add Great Is Thy Faithfulness to the service" }).click();
+  await page.locator("#itemhead summary").click();
   await page.locator("#orderinput").fill("V1 C V2 C");
   await page.locator("#orderinput").press("Enter");
   await expect(page.locator("#grid .tile")).toHaveCount(7);
@@ -287,6 +290,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await api({ command: "service.new", title: "" });
   await page.getByRole("button", { name: "Add Great Is Thy Faithfulness to the service" }).click();
   await expect(page.locator("#chips .chip")).toHaveCount(3);
+  await page.locator("#itemhead summary").click();
   await page.locator("#arrangementpick").selectOption("Christmas Eve");
   await expect(page.locator("#chips .chip")).toHaveText(["V2×", "V1×", "C×", "C×"]);
   await expect(page.locator("#grid .tile").nth(3)).toContainText("GREAT is Thy faithfulness");
@@ -345,6 +349,7 @@ test("a countdown, an announcement loop and lower thirds reach the screens, and 
   await page.locator("#texttitle").fill("Announcements");
   await page.locator("#textbody").fill("Coffee in the lobby\n\nKids check-in\n\nGroups start Jan 4");
   await page.locator("#textform button.primary").click();
+  await page.locator("#itemhead summary").click();
   await page.locator("#advanceinput").fill("1");
   await page.locator("#advanceinput").press("Tab");
   await page.locator("#loopinput").check();
@@ -743,6 +748,7 @@ test("confidence preserves ChordPro positions, transposes slash bass and keeps p
   const stage = await screen(page, base, state.outputKey, "stage");
   await expect(stage.locator("#now")).toContainText("Over");
   await expect(stage.locator("#now")).toContainText("D/F#");
+  await page.locator("#itemhead summary").click();
   await page.getByLabel("Key for this service").selectOption("A");
   await expect(stage.locator("#nowlabel")).toContainText("Key A");
   await expect(stage.locator("#now b")).toHaveText(["A", "E/G#"]);
@@ -1095,4 +1101,186 @@ test("a revised PowerPoint replaces the sermon in place after confirmation", asy
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.locator("#itemtitle")).toHaveText(initial.title);
   await page.screenshot({ path: `${PROOF}/sermon-mobile.png`, fullPage: true });
+});
+
+test("text drafts preview, reorder and save themed slides without taking them live", async ({ page }) => {
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await expect(page.locator("#library")).toContainText("No songs yet");
+  await page.locator("#addItems summary").click();
+  await page.locator("#addtext").click();
+  const editor = page.locator("#textdialog");
+  const body = editor.locator("#textbody");
+  const action = (name: string) => editor.getByRole("button", { name, exact: true });
+  await editor.locator("#texttitle").fill("A wider table");
+  await body.fill("First");
+  await body.press("End");
+  await body.press("Enter");
+  await body.press("Enter");
+  await body.pressSequentially("Second");
+  await expect(body).toHaveValue("Second", { timeout: 700 });
+  await action("Delete slide").click();
+  await body.fill("Make room for a stranger\n\nListen before you speak");
+  await expect(editor).toContainText("Slide 1 of 2", { timeout: 1500 });
+  await editor.getByLabel("Theme").selectOption("Twilight");
+  await expect(editor.locator("#textpreview")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await action("Duplicate").click();
+  await body.fill("Who will you invite?");
+  await action("Move later").click();
+  await expect(editor).toContainText("Slide 3 of 3");
+  await action("Insert slide").click();
+  await body.fill("Extra");
+  await action("Delete slide").click();
+  await expect(body).toHaveValue("Who will you invite?");
+  await action("Previous slide").click();
+  await expect(body).toHaveValue("Listen before you speak");
+  await page.screenshot({ path: PROOF + "/text-editor.png" });
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  await expect(page.locator("#grid .tile .pic")).toHaveText(["Make room for a stranger", "Listen before you speak", "Who will you invite?"]);
+  const state = async () => (await page.request.get(`${base}/api/presenter`, { headers: { "X-Kit-Token": token } })).json();
+  expect((await state()).live.showing).toBe(false);
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await expect(editor.getByLabel("Theme")).toHaveValue("Twilight");
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await body.fill("Discard this draft");
+  await action("Cancel").click();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Make room for a stranger");
+  await page.getByRole("button", { name: "Edit text" }).click();
+  await body.fill("Welcome a stranger");
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Welcome a stranger");
+  await page.locator("#grid .tile").first().click();
+  await expect.poll(async () => (await state()).live.showing).toBe(true);
+  const out = await screen(page, base, (await state()).outputKey, "audience");
+  await expect(out.locator("#words")).toHaveText("Welcome a stranger");
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#clearslide").click();
+  await expect(out.locator("#words")).toHaveClass(/off/);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)", {timeout:900});
+  await page.getByRole("button", {name:"Edit text"}).click();
+  await editor.getByLabel("Theme").selectOption("Paper");
+  await action("Save").click();
+  await expect(editor).toBeHidden();
+  expect((await state()).live.showing).toBe(false);
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(24, 38, 65)");
+  await page.locator("#grid .tile").first().click();
+  await expect(out.locator("body")).toHaveCSS("background-color", "rgb(246, 240, 227)");
+});
+
+test("rundown workspace keeps setup behind controls and separates browsing from output", async ({page}) => {
+  const {base, token} = await start();
+  const headers = {"X-Kit-Token": token};
+  const api = base + "/api/presenter";
+  const live = async () => (await (await page.request.get(api, {headers})).json()).live;
+  for (const [title, text] of [
+    ["Welcome", "Sunday morning"], ["Morning light", "Light spills over the hills\nA new day begins\n\nWe carry the morning\nWherever we go"],
+    ["Announcements", "This week"], ["A wider table", "A wider table\n\n01\nMake room for a stranger\n\n02\nListen before you speak\n\nWho will you invite this week?"], ["Closing", "Until next week"]
+  ]) {
+    expect((await page.request.post(api, {headers, data:{command:"service.add",type:"text",title,text,look:title==="A wider table" ? "Terracotta" : "Twilight"}})).ok()).toBeTruthy();
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const rows = page.locator("#service .browse");
+  await rows.nth(1).click();
+  await page.locator("#grid .tile").first().click();
+  await expect(page.frameLocator("#liveframe").locator("#words")).toHaveCSS("opacity","1");
+  const before = await live();
+  await rows.nth(3).click();
+  await expect(page.locator("#grid .tile")).toHaveCount(4);
+  await page.screenshot({path:PROOF+"/workspace-live.png"});
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:PROOF+"/workspace-phone.png"});
+  await page.setViewportSize({width:1440,height:900});
+  await expect(page.locator("#message")).toBeHidden({timeout:900});
+  await expect(page.locator("#advanceinput")).toBeHidden();
+  await expect(page.getByRole("region",{name:"Storyboard"})).toContainText("Make room");
+  await page.getByText("Production tools",{exact:true}).press("Space");
+  await expect(page.locator("#message")).toBeVisible();
+  await page.getByText("Slide options",{exact:true}).press("Space");
+  await expect(page.locator("#advanceinput")).toBeVisible();
+  expect(await live()).toEqual(before);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator("#grid .tile").last().scrollIntoViewIfNeeded();
+  await expect(page.locator("#next")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("a text draft survives a rejected edit and is read-only while saving", async ({ page }) => {
+  const { base, token } = await start();
+  const send = async (data: object) => (await page.request.post(`${base}/api/presenter`, { headers: { "X-Kit-Token": token }, data })).json();
+  const initial = await send({ command: "service.add", type: "text", title: "Notices", text: "Sunday" });
+  const item = initial.service.items[0];
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await page.locator("#service li").first().click();
+  await page.getByRole("button", { name: "Edit text" }).click();
+  const body = page.locator("#textbody");
+  await body.fill("Monday");
+  await send({ command: "service.update", id: item.id, textVersion: item.textVersion, text: "Tuesday" });
+  let resume!: () => void;
+  const pending = new Promise<void>(resolve => { resume = resolve; });
+  await page.route("**/api/presenter", async route => {
+    if (route.request().method() === "POST") await pending;
+    await route.continue();
+  });
+  await page.locator("#textsave").click();
+  try {
+    await expect(body).toBeDisabled({ timeout: 1000 });
+    await page.keyboard.press("Escape");
+    await expect(body).toBeVisible();
+  } finally {
+    resume();
+  }
+  await expect(page.locator("#texterror")).toContainText("Reopen");
+  await expect(body).toBeEnabled();
+  await expect(body).toHaveValue("Monday");
+  await page.locator("#textcancel").click();
+  await expect(page.locator("#grid .tile .pic").first()).toHaveText("Tuesday");
+});
+
+test("a stage message leaves keyboard focus on slide options, with active editing locked", async ({page}) => {
+  const {base, token} = await start();
+  const send = (data: object) => page.request.post(base + "/api/presenter", {headers:{"X-Kit-Token":token},data});
+  await send({command:"service.add",type:"text",text:"First\n\nSecond"});
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await page.locator("#grid .tile").first().click();
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+  await expect.soft(page.getByRole("button",{name:"Edit text"})).toBeDisabled({timeout:600});
+  await page.locator("#itemhead summary").focus();
+  await send({command:"message",text:"Hello"});
+  await expect(page.locator("#message")).toHaveValue("Hello");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#advanceinput")).toBeVisible({timeout:800});
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+});
+
+test("Space advances after pointer transport use and preview warns about background media", async ({page}) => {
+  const {base, token} = await start();
+  await page.request.post(base + "/api/presenter", {
+    headers:{"X-Kit-Token":token}, data:{command:"service.add",type:"text",text:"First\n\nSecond\n\nThird"}
+  });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const tiles = page.locator("#grid .tile");
+  await tiles.last().click();
+  await expect(tiles.last()).toHaveClass(/onair/);
+  await page.locator("#back2").click();
+  await expect(tiles.nth(1)).toHaveClass(/onair/);
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.last()).toHaveClass(/onair/,{timeout:800});
+  await tiles.first().click();
+  await expect(tiles.first()).toHaveClass(/onair/);
+  await page.locator("#clearslide").click();
+  await expect(page.locator("#livelabel")).toHaveText("Slide cleared");
+  await page.keyboard.press("Space");
+  await expect.soft(tiles.nth(1)).toHaveClass(/onair/,{timeout:800});
+  await page.locator("#clearslide").click();
+  await page.locator("#backgroundfile").setInputFiles({
+    name:"wall.png",mimeType:"image/png",buffer:await page.screenshot()
+  });
+  await expect(page.locator("#backgrounds")).not.toHaveValue("");
+  await page.getByRole("button",{name:"Edit text"}).click();
+  await expect(page.getByText(/Background media replaces/)).toBeVisible({timeout:900});
 });
