@@ -50,6 +50,10 @@
   #addChoices { position: absolute; top: calc(100% - 4px); right: 10px; z-index: 2; padding: 5px; width: 208px;
     border-radius: 8px; background: oklch(24% .027 255); border: 1px solid oklch(39% .035 255); box-shadow: 0 8px 24px oklch(10% .01 255 / .55) }
   #addChoices button { display: block; width: 100%; text-align: left; background: transparent; border: 0; min-height: 36px }
+  #addChoices .hint { font-size: 12px; margin: -2px 10px 8px; line-height: 1.4 }
+  #itemhead .deckUpdate { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+  .deckUpdate button:disabled { opacity: .55; cursor: default }
+  .deckUpdate .hint { flex: 1 1 180px; font-size: 13px }
   #addChoices button:hover { background: oklch(34% .05 255) }
   #serviceTools { padding: 0 12px; border-top: 1px solid var(--line) }
   #serviceTools summary { padding: 10px 0; color: var(--muted) }
@@ -191,7 +195,8 @@
           <button id="addtext">Text</button>
           <button id="addcountdown" title="A countdown to the time the service starts">Countdown</button>
           <button type="button" id="addmediabutton">Picture or video</button><input type="file" id="addmedia" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.m4v,.webm" hidden multiple>
-          <button type="button" id="addpptxbutton">PowerPoint</button><input type="file" id="addpptx" accept=".pptx" hidden>
+          <button type="button" id="addpptxbutton" aria-describedby="pptxhelp">PowerPoint</button><input type="file" id="addpptx" accept=".pptx" hidden>
+          <small class="hint" id="pptxhelp">For Keynote, use File → Export To → PowerPoint, then choose the .pptx file.</small>
           <button type="button" id="adddeckbutton" title="A ProPresenter presentation or .probundle, with its pictures and videos">ProPresenter</button><input type="file" id="adddeck" accept=".pro,.probundle" hidden>
         </div>
       </details>
@@ -213,6 +218,7 @@
     </details>
   </aside>
   <section id="center">
+    <input id="updatepptx" type="file" accept=".pptx" hidden>
     <div id="itemhead"><h2 id="itemtitle">Choose an item in the service</h2></div>
     <div id="grid"></div>
   </section>

@@ -405,6 +405,68 @@ class Spine:
         return self.inner.ask(method, path, body, token=token, headers=headers)
 
 
+def replace_powerpoint(tmp):
+    """Exercise the actual import handler. Stub only native slide rendering for cross-platform runs."""
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    import spine
+
+    made = P.Presenter(Path(tmp) / "sermon", None, clock=lambda: 60)
+    server = SimpleNamespace(presenter=made, presenter_import=threading.Lock())
+
+    def upload(query="", render=None):
+        request = SimpleNamespace(path="/api/presenter/import?kind=pptx&name=Talk.pptx" + query,
+                                  server=server, rfile=io.BytesIO(b"deck"), headers={"Content-Length": "4"},
+                                  _json=lambda status, body: (status, body))
+        with patch.object(spine.presentations, "render_powerpoint", side_effect=render or revision):
+            return spine.Handler._presenter_import(request)
+
+    def revision(data):
+        return [("Slide 1", "", "Revised notes", b"updated")]
+
+    _, first = upload(render=lambda data: [("Slide 1", "", "First notes", b"before"), ("Slide 2", "", "", b"last")])
+    target = first["made"]
+    version = first["service"]["items"][0]["deckVersion"]
+    update = "&replace=" + target + "&version=" + version
+    welcome = made.change({"command": "service.add", "type": "text", "text": "Welcome"})["made"]
+    made.change({"command": "service.move", "id": welcome, "to": 0})
+    made.change({"command": "service.update", "id": target, "title": "Sunday sermon", "advance": 12})
+    made.change({"command": "take", "itemId": target, "deckVersion": version, "slide": 1})
+    before = made.snapshot()
+    check(upload(update)[0] == 400 and made.snapshot() == before, "a live deck cannot be replaced")
+    made.change({"command": "clear", "layer": "all"})
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": {"channel": 1, "note": 60, "velocity": 127}})
+    check(upload(update)[0] == 400, "never guess where an existing slide cue belongs in a revision")
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": None})
+    check(upload("&replace=" + welcome)[0] == 400 and upload("&replace=")[0] == 400, "invalid replacements cannot append")
+    status, answer = upload(update)
+    items = made.state()["service"]["items"]
+    check(status == 200 and answer["made"] == target and [item["id"] for item in items] == [welcome, target],
+          "a revised PowerPoint keeps the same item and position instead of appending another deck")
+    check(items[1]["title"] == "Sunday sermon" and items[1]["advance"] == 12 and
+          [s["notes"] for s in items[1]["slides"]] == ["Revised notes"], "replace slides and notes but preserve title and timing")
+    check(made.snapshot()["slide"] is None and made.live["slide"] is None, "a cleared deck stays clear without a stale cursor")
+    check(upload(update)[0] == 400, "a stale editor cannot overwrite a newer revision")
+    check(made.snapshot()["next"]["image"] == items[1]["slides"][0]["image"], "the next preview stays with the revised sermon")
+    slide = {"itemId": target, "slide": 0}
+    current = dict(slide, deckVersion=items[1]["deckVersion"])
+    cue = {"channel": 1, "note": 62, "velocity": 127}
+    for old in (dict(slide, deckVersion=version), slide):
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=cue)), "changed"),
+              "a stale cue editor cannot add a cue to the replacement")
+        made.change(dict(current, command="cue.set", cue=cue))
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=None)), "changed")
+              and made.state()["service"]["items"][1]["slides"][0].get("cue") == cue,
+              "a stale cue editor cannot remove a new cue")
+        made.change(dict(current, command="cue.set", cue=None))
+        check(refused(lambda: made.change(dict(old, command="take")), "changed") and not made.live["showing"],
+              "a stale tile cannot take a replacement slide live")
+    made.change({"command": "next"})
+    check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
+    check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")
+
+
 def through_spine(tmp):
     import test_spine
     spine = Spine(tmp)
@@ -1559,6 +1621,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         chordpro_tabs(tmp)
     with tempfile.TemporaryDirectory() as tmp:
+        replace_powerpoint(tmp)
         through_spine(tmp)
     print(f"\n{len(failures)} failed" if failures else "\nAll presenter checks passed.")
     return 1 if failures else 0

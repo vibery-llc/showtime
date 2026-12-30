@@ -241,15 +241,21 @@ struct PanelWeb: NSViewRepresentable {
     func makeCoordinator() -> Bridge { Bridge() }
 
     func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(context.coordinator, name: "showtime")
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.navigationDelegate = context.coordinator
-        web.setValue(false, forKey: "drawsBackground")
-        context.coordinator.web = web
-        context.coordinator.hear(in: web)
+        let web = Self.makeStationView(bridge: context.coordinator)
         web.load(URLRequest(url: url))
         context.coordinator.loaded = (url, reloads)
+        return web
+    }
+
+    static func makeStationView(bridge: Bridge) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(bridge, name: "showtime")
+        let web = OutputWeb(frame: .zero, configuration: config)
+        web.uiDelegate = web   // Presenter file inputs also run inside the station panel.
+        web.navigationDelegate = bridge
+        web.setValue(false, forKey: "drawsBackground")
+        bridge.web = web
+        bridge.hear(in: web)
         return web
     }
 

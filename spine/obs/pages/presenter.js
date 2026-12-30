@@ -42,6 +42,7 @@
     if (!items.length) return null;
     var l = state.live, at = -1;
     items.forEach(function (i, n) { if (i.id === l.itemId) at = n; });
+    if (at >= 0 && l.slide === null && items[at].deckVersion) return { itemId: l.itemId, slide: 0 };
     if (at < 0 || l.slide === null) return { itemId: items[0].id, slide: 0 };
     if (l.slide + 1 < items[at].slides.length) return { itemId: l.itemId, slide: l.slide + 1 };
     return at + 1 < items.length ? { itemId: items[at + 1].id, slide: 0 } : null;
@@ -247,6 +248,7 @@
         change.addEventListener('click', function () { openText(it); });
         head.appendChild(change);
       }
+      if (it.deckVersion) drawDeckUpdate(it, head);
       var every = document.createElement('label'); every.className = 'row';
       var secs = document.createElement('input'); secs.type = 'number'; secs.min = 0; secs.max = 3600; secs.style.width = '5em'; secs.value = it.advance || 0;
       secs.id = 'advanceinput'; secs.setAttribute('aria-label', 'Seconds before the next slide');
@@ -298,7 +300,7 @@
         bar.appendChild(pen);
       }
       tile.append(pic, bar);
-      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n }); });
+      tile.addEventListener('click', function () { act({ command: 'take', itemId: it.id, slide: n, deckVersion: it.deckVersion }).catch(function () {}); });
       tile.addEventListener('contextmenu', function (e) { e.preventDefault(); openCue(it, n, slide); });
       grid.appendChild(tile);
     });
@@ -558,8 +560,8 @@
       return;
     }
     if ($('left').contains(t) && (k === ' ' || !$('serviceTools').hidden)) return;
-    // Let Space activate the focused navigation button without advancing output.
-    if (k === ' ' && t === $('locate')) return;
+    // Let Space activate the focused navigation or update button without advancing output.
+    if (k === ' ' && (t === $('locate') || (t.closest && t.closest('.deckUpdate')))) return;
     if (k === ' ' || k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); step(1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); step(-1); }
     else if (/^[1-9]$/.test(k)) { e.preventDefault(); jump('verse', +k); }
@@ -619,10 +621,11 @@
   }
 
   // ---- files ----
-  function upload(kind, file) {
+  function upload(kind, file, replace) {
     note('Importing ' + file.name + '…');
     return file.arrayBuffer().then(function (data) {
-      return call('POST', '/api/presenter/import?kind=' + kind + '&name=' + encodeURIComponent(file.name), undefined, data);
+      var target = replace ? '&replace=' + encodeURIComponent(replace.id) + '&version=' + encodeURIComponent(replace.deckVersion) : '';
+      return call('POST', '/api/presenter/import?kind=' + kind + '&name=' + encodeURIComponent(file.name) + target, undefined, data);
     }).then(function (r) { note(''); if (r.rev) show(r); return r; })
       .catch(function (e) { note(file.name + ': ' + e.message); throw e; });
   }
@@ -644,6 +647,35 @@
         }).catch(function () {});
       });
     }, Promise.resolve()).then(function () { e.target.value = ''; });
+  });
+  // Capture the item before the picker opens. The service may advance while the dialog is open.
+  var replaceDeck = null;
+  function drawDeckUpdate(it, head) {
+    var row = document.createElement('div'); row.className = 'deckUpdate';
+    var update = button('Update PowerPoint', '', function () {
+      replaceDeck = it;
+      window.showtimeAccept = $('updatepptx').accept;
+      $('updatepptx').click();
+    });
+    var live = state.live.itemId === it.id && state.live.showing;
+    var cued = Object.keys(it.cues || {}).length > 0;
+    update.disabled = live || cued;
+    var hint = document.createElement('small'); hint.className = 'hint'; hint.id = 'deckHint';
+    hint.textContent = live ? 'Clear the screen or show another item first.'
+      : cued ? 'Remove the slide cues first. Reassign them after updating.'
+      : 'Replace slides and notes with a revised .pptx. Keep this title and service position.';
+    update.setAttribute('aria-describedby', hint.id);
+    row.append(update, hint);
+    head.appendChild(row);
+  }
+  $('updatepptx').addEventListener('change', function (e) {
+    var file = e.target.files[0], target = replaceDeck;
+    e.target.value = '';
+    if (!file || !target) return;
+    ask('Replace the slides and notes in “' + target.title + '” with “' + file.name + '”? The service order and timing stay the same.',
+      'Replace slides', function () {
+        upload('pptx', file, target).then(function () { note('Updated ' + target.title + '.'); }).catch(function () {});
+      });
   });
   $('addpptx').addEventListener('change', function (e) {
     var f = e.target.files[0];
@@ -826,7 +858,7 @@
 
   // ---- cues ----
   function openCue(it, n, slide) {
-    cueFor = { itemId: it.id, slide: n };
+    cueFor = { itemId: it.id, slide: n, deckVersion: it.deckVersion };
     $('cueerror').textContent = '';
     $('cuehint').textContent = it.type === 'song'
       ? 'This cue belongs to the song\'s ' + slide.label + ': it goes out each time the ' + slide.label + ' starts, in every service.'
@@ -840,11 +872,11 @@
   $('cueform').addEventListener('submit', function (e) {
     if (e.submitter && e.submitter.value === 'cancel') return;
     e.preventDefault();
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, cue: cueValue() })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: cueValue() })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cueremove').addEventListener('click', function () {
-    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, cue: null })
+    call('POST', '/api/presenter', { command: 'cue.set', itemId: cueFor.itemId, slide: cueFor.slide, deckVersion: cueFor.deckVersion, cue: null })
       .then(function (s) { show(s); $('cuedialog').close(); }).catch(function (err) { $('cueerror').textContent = err.message; });
   });
   $('cuetest').addEventListener('click', function () {

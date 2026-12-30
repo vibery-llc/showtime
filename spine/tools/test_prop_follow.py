@@ -85,6 +85,33 @@ def live(made):
     return made.live["itemId"], made.live["slide"], made.live["showing"]
 
 
+def test_powerpoint_guard(folder):
+    made = P.Presenter(folder)
+    prop = FakeProp()
+    follower = F.Follower(made, prop, clock=Clock(), say=lambda line: None)
+    prop.decks["ANN"] = {"name": "Announcements", "cues": ["Welcome", "Coffee after"]}
+    prop.live = ("ANN", 0)
+    follower.step()
+    item_id = follower.matches["ANN"]["itemId"]
+    made.change({"command": "clear"})
+    original = made._item(item_id)["pictures"]
+    check("deckVersion" not in made.state()["service"]["items"][0],
+          "the operator is not offered PowerPoint updates on follower stills")
+    try:
+        made.replace_powerpoint(item_id, "legacy", [dict(p, notes="Unrelated sermon") for p in original])
+        check(False, "the server refuses to replace a followed deck with a PowerPoint")
+    except P.PresenterError:
+        check(made._item(item_id)["pictures"] == original, "the server preserves follower stills")
+    prop.live = ("ANN", 1)
+    follower.step()
+    check(live(made) == (item_id, 1, True), "the next ProPresenter cue still goes live after a rejected update")
+    made._item(item_id)["deckVersion"] = "old"
+    prop.live = ("ANN", 0)
+    follower.step()
+    check("deckVersion" not in made.state()["service"]["items"][0] and live(made) == (item_id, 0, True),
+          "a saved deck version cannot override follower ownership")
+
+
 def test_follow(folder):
     made, song_item = presenter_with_song(folder)
     texts = [slide["text"] for slide in made._slides(made._item(song_item))]
@@ -366,6 +393,8 @@ def test_client():
 
 
 def main():
+    with tempfile.TemporaryDirectory() as folder:
+        test_powerpoint_guard(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         test_follow(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

@@ -942,3 +942,61 @@ test("service list prioritizes the running order and isolates edits from output"
   await page.keyboard.press("F2");
   await expect.soft.poll(async () => (await state()).live.showing,{timeout:1200}).toBe(false);
 });
+
+// Native conversion smoke. Generate the two sample decks with test/sermon_decks.py on macOS.
+test("a revised PowerPoint replaces the sermon in place after confirmation", async ({ page }) => {
+  const decks = process.env.SHOWTIME_TEST_DECKS;
+  test.skip(!decks, "Requires the real PowerPoint converter and sample files");
+  test.setTimeout(300_000);
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await expect(page.locator("#library")).toContainText("No songs yet");
+  const state = async () => (await page.request.get(`${base}/api/presenter`, { headers: { "X-Kit-Token": token } })).json();
+  await page.locator("#addItems summary").click();
+  const addPicker = page.waitForEvent("filechooser");
+  await page.locator("#addpptxbutton").press("Space");
+  await (await addPicker).setFiles(join(decks!, "Light for the Road.pptx"));
+  await expect(page.locator("#grid img")).toHaveCount(2, { timeout: 125_000 });
+  const initial = (await state()).service.items[0];
+  await expect(page.locator("#itemtitle")).toHaveText("Light for the Road");
+  await page.locator("#grid img").evaluateAll(images => Promise.all(images.map(i => (i as HTMLImageElement).decode())));
+  await page.screenshot({ path: `${PROOF}/sermon.png` });
+  const update = page.getByRole("button", { name: "Update PowerPoint" });
+  await expect(update).toBeVisible();
+  async function replace() {
+    const picker = page.waitForEvent("filechooser", { timeout: 3000 }).catch(() => null);
+    await update.press("Space");
+    const chooser = await picker;
+    expect((await state()).live.showing).toBe(false);
+    expect(chooser).not.toBeNull();
+    await chooser!.setFiles(join(decks!, "Revision.pptx"));
+    await expect(page.locator("#asktext")).toContainText("Revision.pptx");
+  }
+  await replace();
+  await page.locator("#askdialog button[value=cancel]").click();
+  expect((await state()).service.items).toEqual([initial]);
+  const other = await page.context().newPage();
+  await other.goto(`${base}/obs/pages/presenter.html#${token}`);
+  await other.locator("#grid .tile .cue").first().click();
+  await replace();
+  await page.locator("#askyes").press("Space");
+  await expect(page.locator("#grid img")).toHaveCount(3, { timeout: 125_000 });
+  const revised = await state();
+  expect(revised.service.items).toHaveLength(1);
+  expect(revised.service.items[0]).toMatchObject({ id: initial.id, title: initial.title });
+  expect(revised.service.items[0].slides[2].notes).toContain("Walk together");
+  expect(revised.live.showing).toBe(false);
+  await other.locator("#cueform button.primary").click();
+  await expect(other.locator("#cueerror")).toContainText("changed");
+  expect((await state()).service.items).toEqual(revised.service.items);
+  await other.close();
+  await page.locator("#grid img").evaluateAll(images => Promise.all(images.map(i => (i as HTMLImageElement).decode())));
+  await page.screenshot({ path: `${PROOF}/sermon-updated.png` });
+  await page.locator("#grid .tile").first().click();
+  await expect(update).toBeDisabled();
+  await expect(page.frameLocator("#liveframe").locator("#front")).toHaveCSS("opacity", "1");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator("#itemtitle")).toHaveText(initial.title);
+  await page.screenshot({ path: `${PROOF}/sermon-mobile.png`, fullPage: true });
+});

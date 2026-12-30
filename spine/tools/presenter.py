@@ -994,6 +994,15 @@ class Presenter:
     def _item(self, item_id):
         return next((i for i in self.service["items"] if i["id"] == item_id), None)
 
+    @staticmethod
+    def _deck_version(item):
+        # Follower stills also carry notes, but ProPresenter owns their slides.
+        if item and "follows" in item:
+            return None
+        if item and item["type"] == "pictures" and item.get("pictures") and all("notes" in p for p in item["pictures"]):
+            return item.get("deckVersion", "legacy")
+        return None
+
     def _slides(self, item):
         """The slides of one playlist item, ready for the grid and the screens."""
         kind = item["type"]
@@ -1070,6 +1079,11 @@ class Presenter:
             items = []
             for item in self.service["items"]:
                 entry = dict(item, slides=self._slides(item))
+                version = self._deck_version(item)
+                if version:
+                    entry["deckVersion"] = version
+                else:
+                    entry.pop("deckVersion", None)
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
@@ -1257,9 +1271,15 @@ class Presenter:
             return None
         live = self.live
         place = next((n for n, i in enumerate(items) if i["id"] == live["itemId"]), None)
-        if place is None or live["slide"] is None:
+        if place is None:
             return (items[0]["id"], 0) if by > 0 else None
-        slide = live["slide"] + by
+        if live["slide"] is None:
+            # A cleared, replaced deck has no current slide. Resume here, not at service start.
+            if self._deck_version(items[place]) is None:
+                return (items[0]["id"], 0) if by > 0 else None
+            slide = 0 if by > 0 else -1
+        else:
+            slide = live["slide"] + by
         if 0 <= slide < len(self._slides(items[place])):
             return items[place]["id"], slide
         place += 1 if by > 0 else -1
@@ -1557,6 +1577,27 @@ class Presenter:
                 out.write(data)
             os.replace(temporary, path)
         return name
+
+    def replace_powerpoint(self, item_id, version, pictures):
+        """Recheck after rendering. A different operator could have taken or revised the deck."""
+        with self.news:
+            item = self._item(item_id)
+            if not version or self._deck_version(item) != version:
+                raise PresenterError("The PowerPoint changed or was removed. Reopen it and try again.")
+            if self.live["itemId"] == item_id and self.live["showing"]:
+                raise PresenterError("Clear the screen or show another item before updating this PowerPoint.")
+            if item.get("cues"):
+                raise PresenterError("Remove the slide cues before updating, then assign them to the revised slides.")
+            # Commit the new service to disk before changing in-memory state or the cursor.
+            revision = dict(item, pictures=pictures, deckVersion=new_id())
+            items = [revision if old is item else old for old in self.service["items"]]
+            service = dict(self.service, items=items)
+            write_json(self.folder / "service.json", service)
+            self.service = service
+            if self.live["itemId"] == item_id:
+                self.live.update(slide=None, since=None, at=None)
+            self._changed()
+            return item_id
 
     def add_item(self, item, place=None):
         with self.news:
@@ -2023,8 +2064,19 @@ def do_service_new(self, asked, cues):
     self._save_service()
 
 
+def _slide_target(self, asked):
+    """Check the rendered revision under the change lock before using a slide number."""
+    item = self._item(_need_id(asked, "itemId"))
+    if item is None:
+        raise PresenterError("That item is no longer in the service.")
+    version = self._deck_version(item)
+    if version is not None and asked.get("deckVersion", "legacy") != version:
+        raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")
+    return item
+
+
 def do_take(self, asked, cues):
-    self._go(_need_id(asked, "itemId"), asked.get("slide"), cues)
+    self._go(_slide_target(self, asked)["id"], asked.get("slide"), cues)
 
 
 def do_step(self, asked, cues):
@@ -2063,9 +2115,7 @@ def do_message(self, asked, cues):
 def do_cue_set(self, asked, cues):
     """Set or clear the MIDI cue on one slide. On a song the cue belongs to that slide of its section,
     so it goes out each time the song reaches it, in this service and the next."""
-    item = self._item(_need_id(asked, "itemId"))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked)
     slide = asked.get("slide")
     slides = self._slides(item)
     if type(slide) is not int or not 0 <= slide < len(slides):
