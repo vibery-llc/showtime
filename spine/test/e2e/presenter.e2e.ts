@@ -814,6 +814,102 @@ for (const width of [1440, 375]) {
   });
 }
 
+test("a Bible passage shows two translations side by side, and a passage heard in the service is offered to add", async ({ page }) => {
+  const { base, token } = await start();
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const zefania = (name: string, abbr: string, v16: string, v17: string) => Buffer.from(
+    `<?xml version="1.0"?><XMLBIBLE biblename="${name}"><INFORMATION><identifier>${abbr}</identifier></INFORMATION>`
+    + `<BIBLEBOOK bnumber="43"><CHAPTER cnumber="3"><VERS vnumber="16">${v16}</VERS><VERS vnumber="17">${v17}</VERS></CHAPTER></BIBLEBOOK>`
+    + `<BIBLEBOOK bnumber="19"><CHAPTER cnumber="23"><VERS vnumber="1">The Lord is my shepherd.</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>`);
+  await page.locator("#addItems summary").click();
+  await page.locator("#addbible").click();
+  await expect(page.locator("#biblehint")).toContainText("no Bible on this computer");
+  await page.locator("#bibleimport").setInputFiles({ name: "first.xml", mimeType: "application/xml", buffer: zefania("First Test Bible", "FTB", "For God so loved the world.", "Not to judge, but to save.") });
+  await expect(page.locator("#biblefirst option")).toHaveCount(1);
+  await page.locator("#bibleimport").setInputFiles({ name: "second.xml", mimeType: "application/xml", buffer: zefania("Second Test Bible", "STB", "God loved the world this much.", "He came to save it.") });
+  await expect(page.locator("#biblesecond")).toHaveValue(/[0-9a-f]{12}/);
+  await page.locator("#bibleimport").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("not a Bible") });
+  await expect(page.locator("#bibleerror")).toContainText("Zefania");
+  await page.locator("#bibleref").fill("jn 3:16-17");
+  await page.locator("#bibleref").press("Enter");
+  await expect(page.locator("#bibledialog")).not.toBeVisible();
+  await expect(page.locator("#itemtitle")).toHaveText("John 3:16-17");
+  const tiles = page.locator("#grid .tile");
+  await expect(tiles).toHaveCount(2);
+  await expect(tiles.first().locator(".pic b")).toHaveText(["FTB", "STB"]);
+  await tiles.first().click();
+  const state = await (await page.request.get(base + "/api/presenter", { headers: { "X-Kit-Token": token } })).json();
+  const audience = await screen(page, base, state.outputKey, "audience");
+  await expect(audience.locator("#words")).toHaveClass(/parallel/);
+  await expect(audience.locator("#words > div")).toHaveCount(2);
+  await expect(audience.locator("#words > div").nth(1)).toContainText("God loved the world this much.");
+  await expect(audience.locator("#footer")).toHaveText("John 3:16-17 · FTB / STB");
+  const [left, right] = await audience.locator("#words > div").evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()));
+  expect(right.left).toBeGreaterThan(left.right);
+  await audience.waitForTimeout(400);
+  await audience.screenshot({ path: PROOF + "/bible-side-by-side.png" });
+  const lyrics = await screen(page, base, state.outputKey, "lyrics");
+  await expect(lyrics.locator("#words")).toHaveText("16 For God so loved the world.");
+  // While the words fade out they stay in their columns.
+  await page.request.post(base + "/api/presenter", { headers: { "X-Kit-Token": token }, data: { command: "clear" } });
+  await expect(audience.locator("#words")).toHaveClass(/off/);
+  const fading = await audience.locator("#words > div").evaluateAll(els => els.map(e => e.getBoundingClientRect().toJSON()));
+  expect(fading[1].left).toBeGreaterThan(fading[0].right);
+
+  // The longest verses fit the stage screen on its first draw, with the clock line that comes with a live item.
+  const long = { name: "Long", abbreviation: "LNG", books: { Esther: { 8: { 9: "Then were the scribes called at that time. ".repeat(13) } } } };
+  const post = (data: object) => page.request.post(base + "/api/presenter", { headers: { "X-Kit-Token": token }, data });
+  const imported = await (await page.request.post(base + "/api/presenter/import?kind=bible&name=long.json", { headers: { "X-Kit-Token": token }, data: Buffer.from(JSON.stringify(long)) })).json();
+  const esther = (await (await post({ command: "service.add", type: "bible", ref: "Esther 8:9", bibles: [imported.made] })).json()).made;
+  await post({ command: "take", itemId: esther, slide: 0 });
+  const stage = await screen(page, base, state.outputKey, "stage");
+  await expect(stage.locator("#now")).toContainText("Then were the scribes");
+  expect(await stage.locator("#now").evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);
+  await stage.close();
+  await post({ command: "take", itemId: state.service.items[0].id, slide: 0 });
+  await post({ command: "service.remove", id: esther });
+  await post({ command: "bible.remove", id: imported.made });
+
+  const heard = await page.request.post(base + "/api/presenter/heard", { headers: { "X-Kit-Token": token }, data: { text: "and now turn with me to Psalm twenty three" } });
+  expect((await heard.json()).passages).toEqual(["Psalm 23"]);
+  await expect(page.locator("#heard")).toBeVisible();
+  await expect(page.locator("#heard")).toContainText("Heard in the service");
+  await page.screenshot({ path: PROOF + "/bible-heard-1440.png" });
+  await audience.close(); await lyrics.close();
+  await expect(audience.isClosed()).toBeTruthy();
+  await page.getByRole("button", { name: "Add Psalm 23" }).click();
+  await expect(page.locator("#itemtitle")).toHaveText("Psalm 23");
+  await expect(page.locator("#heard")).toBeHidden();
+  await expect(page.locator("#service li")).toHaveCount(2);
+  const after = await (await page.request.get(base + "/api/presenter", { headers: { "X-Kit-Token": token } })).json();
+  expect(after.live.itemId).toBe(state.service.items[0].id);
+
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (await page.locator("#bibledialog").isVisible()) await page.locator("#bibleform button[value=cancel]").click();
+    await page.locator("#itemtitle").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${PROOF}/bible-item-${width}.png` });
+    await page.locator("#addItems summary").click();
+    await page.locator("#addbible").click();
+    await page.screenshot({ path: `${PROOF}/bible-dialog-${width}.png` });
+    for (const field of ["#biblefirst", "#biblesecond", "#bibleper"]) {
+      const inside = await page.locator(field).evaluate(e => e.getBoundingClientRect().right <= document.querySelector("#bibledialog")!.getBoundingClientRect().right);
+      expect(inside, `${field} fits the dialog at ${width}`).toBe(true);
+    }
+  }
+  // A Bible the service uses stays; one it does not use can be removed.
+  await page.locator("#bibleremove").click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.locator("#bibleerror")).toContainText("in the service");
+  await page.locator("#bibleimport").setInputFiles({ name: "third.xml", mimeType: "application/xml", buffer: zefania("Third Test Bible", "TTB", "Third.", "Third again.") });
+  await expect(page.locator("#biblefirst option")).toHaveCount(3);
+  await expect(page.locator("#bibleerror")).toBeEmpty();
+  await page.locator("#biblefirst").selectOption({ label: "Third Test Bible (TTB)" });
+  await page.locator("#bibleremove").click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.locator("#biblefirst option")).toHaveCount(2);
+});
+
 test("confidence rehearsal follows song keys across cues and clears them for notes", async ({ page }) => {
   const { base } = await start();
   await page.goto(base + "/obs/pages/looks.html");
