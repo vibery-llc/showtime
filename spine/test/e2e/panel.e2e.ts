@@ -132,6 +132,23 @@ test("scene clicks control OBS immediately and Practice logs without switching t
   await page.screenshot({ path: PROOF + "/scene-control.png" });
 });
 
+test("a Preview click cannot become a Program cut if Studio Mode changes", async ({ page }) => {
+  await page.goto(await start(false));
+  await expect(page.locator("#scenenote")).toContainText("Program");
+  const original = await page.locator("#pg .name").innerText();
+  // Simulate a stale display while OBS itself is out of Studio Mode.
+  await page.route("**/api/scene", route => {
+    const body = route.request().postDataJSON();
+    if (body.expectedStudio === false) body.expectedStudio = true;
+    return route.continue({ postData: JSON.stringify(body) });
+  });
+  const reply = page.waitForResponse("**/api/scene");
+  await page.locator("#scenes .thumb", { hasText: "Closing" }).click();
+  expect((await reply).status()).toBe(409);
+  await expect(page.locator("#log")).toContainText("Studio Mode changed");
+  await expect(page.locator("#pg .name")).toHaveText(original);
+});
+
 test("without Studio Mode a scene goes directly to Program", async ({ page }) => {
   await page.goto(await start(false));
   await expect(page.locator("#scenenote")).toContainText("Program");

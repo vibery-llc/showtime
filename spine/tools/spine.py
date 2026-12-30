@@ -446,12 +446,17 @@ class Handler(mixer.Handler):
         """POST /api/scene {"name": scene}: as a scene key does, for any scene OBS has, keyed or not."""
         try:
             asked = self._asked(1024)
-            if not (isinstance(asked, dict) and set(asked) == {"name"} and isinstance(asked["name"], str) and asked["name"]):
+            if not (isinstance(asked, dict) and set(asked) <= {"name", "expectedStudio"}
+                    and isinstance(asked.get("name"), str) and asked["name"]
+                    and isinstance(asked.get("expectedStudio", False), bool)):
                 raise ValueError
         except ValueError:
             return self._json(400, {"error": 'Send {"name": a scene}.'})
         try:
-            self.server.remote.press({"does": "scene", "target": asked["name"]})
+            key = {"does": "scene", "target": asked["name"]}
+            if "expectedStudio" in asked:
+                key["expectedStudio"] = asked["expectedStudio"]
+            self.server.remote.press(key)
         except remote.CannotDo as cannot:
             return self._json(409, {"error": str(cannot)})
         except remote.ObsDown as down:

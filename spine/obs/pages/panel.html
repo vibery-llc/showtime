@@ -421,7 +421,10 @@
     else if (s.action === 'rundown.jump') call = ask('POST', '/api/rundown', { command: 'rundown.jump', itemId: from, to: s.target });
     else if (s.action === 'camera') call = ask('POST', '/api/camera', { name: s.target });
     else if (s.action === 'safe') call = ask('POST', '/api/safe', { itemId: c ? c.itemId : null });
-    else if (s.action === 'scene') call = ask('POST', '/api/scene', { name: s.target });
+    else if (s.action === 'scene') {
+      if (!obs || !obs.connected || typeof obs.studio !== 'boolean') { log('Waiting for OBS mode. Try again.', 'err'); return; }
+      call = ask('POST', '/api/scene', { name: s.target, expectedStudio: obs.studio });
+    }
     else if (s.action === 'take') {
       var k = keys.filter(function (x) { return x.does === 'take'; })[0];
       if (!k) { log('No key does ' + s.label, 'err'); return; }

@@ -697,6 +697,8 @@ class Remote:
             if does == "scene":
                 # As Kit controls does: with Studio Mode on a scene goes to Preview, and Take sends it live.
                 studio = self.obs.call("GetStudioModeEnabled")["studioModeEnabled"]
+                if "expectedStudio" in key and key["expectedStudio"] != studio:
+                    raise CannotDo("Studio Mode changed. Check Preview and Program before trying again.")
                 try:
                     self.obs.call("SetCurrentPreviewScene" if studio else "SetCurrentProgramScene", {"sceneName": target})
                 except ObsSaidNo:
