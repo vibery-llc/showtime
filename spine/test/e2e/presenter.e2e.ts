@@ -1271,5 +1271,5 @@ test("Space advances after pointer transport use and preview warns about backgro
   });
   await expect(page.locator("#backgrounds")).not.toHaveValue("");
   await page.getByRole("button",{name:"Edit text"}).click();
-  await expect(page.locator("#textdialog")).toContainText("Background media",{timeout:900});
+  await expect(page.getByText(/Background media replaces/)).toBeVisible({timeout:900});
 });
