@@ -12,36 +12,70 @@ import WebKit
 @MainActor
 final class Screens: ObservableObject {
     static let shared = Screens()
-    static let kinds = [("audience", "Audience screen"), ("stage", "Stage display"),
+    static let kinds = [("audience", "Audience screen"), ("stage", "Confidence monitor"),
                         ("fill", "Key fill (lyrics, lower thirds)"), ("key", "Key matte")]
 
-    struct Display: Hashable { let id: String; let label: String }
+    struct Display: Hashable {
+        let id: String
+        let label: String
+        var reserved = false
+        var operatorPresent = false
+    }
 
     @Published private(set) var displays: [Display] = []
     @Published private(set) var chosen: [String: String] = [:]   // kind -> display id
     @Published private(set) var problem: String?
-    private var windows: [String: NSWindow] = [:]
+    private var windows: [String: (display: String, window: NSWindow)] = [:]
     private var key: String?
 
-    private init() {
+    private let defaults: UserDefaults
+    private let inventory: @MainActor () -> [Display]
+
+    init(defaults: UserDefaults, inventory: @escaping @MainActor () -> [Display]) {
+        self.defaults = defaults
+        self.inventory = inventory
         for (kind, _) in Screens.kinds {
-            if let name = UserDefaults.standard.string(forKey: "screen." + kind) { chosen[kind] = name }
+            if let name = defaults.string(forKey: "screen." + kind) { chosen[kind] = name }
         }
-        displays = Screens.list()
+        displays = inventory()
+    }
+
+    private convenience init() {
+        self.init(defaults: .standard, inventory: Screens.list)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in Screens.shared.place() }
         }
     }
 
+    /// Apply the same rule on selection, on restore and when macOS changes the layout.
+    func blocked(_ kind: String, display: String) -> String? {
+        blocked(kind, display: display, active: windows[kind]?.display)
+    }
+
+    func blocked(_ kind: String, display: String, active: String?) -> String? {
+        let matches = displays.filter { $0.id == display }
+        guard let target = matches.first else { return "Disconnected" }
+        if matches.count > 1 { return "Duplicate display ID" }
+        // A controller dragged behind a running output must never uncover the desktop.
+        // Reconnecting or assigning a new display still requires a clear destination.
+        if target.reserved || (target.operatorPresent && active != display) { return "Operator or mirrored" }
+        if let owner = Self.kinds.first(where: { $0.0 != kind && chosen[$0.0] == display }) {
+            return "Used by " + owner.1
+        }
+        return nil
+    }
+
     func choose(_ kind: String, display: String?) {
+        displays = inventory()
+        guard Self.kinds.contains(where: { $0.0 == kind }) else { return }
+        if let display, blocked(kind, display: display) != nil { return }
         chosen[kind] = display
-        UserDefaults.standard.set(display, forKey: "screen." + kind)
+        defaults.set(display, forKey: "screen." + kind)
         place()
     }
 
     /// Ask the spine for the output key once it answers, then put each screen on its display.
     func refresh(token: String?) async {
-        displays = Screens.list()
         guard key == nil, let token else { place(); return }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(Spine.port)/api/presenter")!)
         request.setValue(token, forHTTPHeaderField: "X-Kit-Token")
@@ -70,29 +104,49 @@ final class Screens: ObservableObject {
         return "display:\(display)"
     }
 
+    private static var operatorWindows: [NSWindow] {
+        NSApp?.windows.filter {
+            $0.isVisible && $0.canBecomeMain && $0.level == .normal && $0.styleMask.contains(.titled)
+        } ?? []
+    }
+
     /// The displays as the menu shows them; a name two displays share gets a number.
     static func list() -> [Display] {
         var seen: [String: Int] = [:]
-        return NSScreen.screens.map { screen in
+        let screens = NSScreen.screens
+        let operators = operatorWindows.compactMap(\.screen)
+        return screens.map { screen in
             let name = screen.localizedName
             seen[name, default: 0] += 1
-            let count = NSScreen.screens.filter { $0.localizedName == name }.count
-            return Display(id: identity(of: screen), label: count > 1 ? "\(name) (\(seen[name]!))" : name)
+            let count = screens.filter { $0.localizedName == name }.count
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            let mirrored = number.map { CGDisplayIsInMirrorSet($0.uint32Value) != 0 } ?? true
+            let reserved = screen == screens.first || mirrored
+            let label = count > 1 ? "\(name) (\(seen[name]!))" : name
+            return Display(id: identity(of: screen), label: label, reserved: reserved, operatorPresent: operators.contains(screen))
         }
     }
 
     func place() {
-        displays = Screens.list()
+        displays = inventory()
         for (kind, _) in Screens.kinds {
-            guard let id = chosen[kind], let screen = NSScreen.screens.first(where: { Screens.identity(of: $0) == id }), let key else {
-                windows[kind]?.orderOut(nil)
+            guard let id = chosen[kind], blocked(kind, display: id) == nil, let key,
+                  let screen = NSScreen.screens.first(where: { Screens.identity(of: $0) == id }) else {
+                windows[kind]?.window.orderOut(nil)
                 windows[kind] = nil
                 continue
             }
-            let window = windows[kind] ?? make(kind: kind, key: key)
-            windows[kind] = window
+            let window = windows[kind]?.window ?? make(kind: kind, key: key)
+            windows[kind] = (id, window)
             window.setFrame(screen.frame, display: true)
             window.orderFrontRegardless()
+            // Keep the controls accessible without ever lowering the output window.
+            if let desk = NSScreen.screens.first, desk != screen {
+                let frame = desk.visibleFrame
+                for control in Self.operatorWindows where control.screen == screen {
+                    control.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.maxY))
+                }
+            }
         }
     }
 

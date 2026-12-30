@@ -15,6 +15,7 @@ struct ShowtimeApp: App {
         Window("SHOWTIME", id: "panel") {
             PanelView(spine: spine)
                 .frame(minWidth: 1100, minHeight: 720)
+                .toolbar { PresenterToolbar(screens: screens) }
         }
         .defaultSize(width: 1440, height: 920)
         .commands {
@@ -23,37 +24,24 @@ struct ShowtimeApp: App {
             }
         }
         Window("Presenter", id: "presenter") {
-            if let url = spine.url(page: "presenter.html") {
-                PresenterWeb(url: url).frame(minWidth: 1100, minHeight: 700)
-            } else {
-                Text(spine.problem ?? "Waiting for the spine…").frame(minWidth: 600, minHeight: 300)
+            Group {
+                if let url = spine.url(page: "presenter.html") {
+                    PresenterWeb(url: url).frame(minWidth: 1100, minHeight: 700)
+                } else {
+                    Text(spine.problem ?? "Waiting for the spine…").frame(minWidth: 600, minHeight: 300)
+                }
             }
+            .toolbar { PresenterToolbar(screens: screens) }
         }
         .defaultSize(width: 1440, height: 900)
+        Settings { MacSettings(spine: spine, screens: screens) }
         MenuBarExtra {
-            Text(spine.running ? "Spine running on port \(Spine.port)" : "Spine not running")
-            if let problem = spine.problem { Text(problem) }
-            if !spine.running { Button("Start the spine") { spine.startSpine() } }
-            if spine.running {
-                Text(spine.obsLine)
-                if !spine.obsUp { Button("Open OBS") { spine.openOBS() } }
-                ForEach(spine.problems.prefix(5), id: \.self) { Text("⚠ \($0)") }
-            }
+            ServiceControls(spine: spine)
             Divider()
-            Picker("Listen from", selection: Binding(get: { spine.listenFrom }, set: { spine.choose(input: $0) })) {
-                Text("System default input").tag(String?.none)
-                ForEach(spine.inputs) { Text("\($0.name) (\($0.channels) in)").tag(Optional($0.uid)) }
-            }
-            Picker("Channel", selection: Binding(get: { spine.channel }, set: { spine.choose(channel: $0) })) {
-                Text("All channels mixed").tag(0)
-                ForEach(1..<(max(spine.channelCount, 1) + 1), id: \.self) { Text("Channel \($0)").tag($0) }
-            }
+            ListeningControls(spine: spine)
             Divider()
-            ForEach(Screens.kinds, id: \.0) { entry in
-                Picker(entry.1, selection: Binding(get: { screens.chosen[entry.0] }, set: { screens.choose(entry.0, display: $0) })) {
-                    Text("Off").tag(String?.none)
-                    ForEach(screens.displays, id: \.id) { Text($0.label).tag(Optional($0.id)) }
-                }
+            ForEach(Screens.kinds, id: \.0) { kind, title in
+                OutputPicker(screens: screens, kind: kind, title: title)
             }
             if let problem = screens.problem { Text("⚠ \(problem)") }
             Divider()
@@ -63,8 +51,18 @@ struct ShowtimeApp: App {
             Divider()
             Button("Quit SHOWTIME") { NSApp.terminate(nil) }
         } label: {
-            Image(systemName: spine.running ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle")
+            ShowtimeStatusIcon(running: spine.running)
         }
+    }
+}
+
+struct ShowtimeStatusIcon: View {
+    let running: Bool
+    var body: some View {
+        let status = running ? "SHOWTIME · Service connected" : "SHOWTIME · Service unavailable"
+        Image(systemName: running ? "movieclapper.fill" : "movieclapper")
+            .accessibilityLabel(status)
+            .help(status)
     }
 }
 
@@ -118,7 +116,7 @@ final class Spine: ObservableObject {
         let obs = json["obs"] as? [String: Any]
         let up = obs?["connected"] as? Bool ?? false
         obsUp = up
-        obsLine = up ? "OBS: \((obs?["live"] as? String) ?? "?") on air" : "OBS is not answering"
+        obsLine = up ? "OBS Program · \((obs?["live"] as? String) ?? "?")" : "OBS is not answering"
         problems = (json["problems"] as? [String]) ?? []
     }
     @Published private(set) var listenFrom: String? = UserDefaults.standard.string(forKey: AudioInputs.chosenKey)
