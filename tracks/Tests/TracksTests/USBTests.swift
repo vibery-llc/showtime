@@ -215,3 +215,57 @@ extension USBTests {
         XCTAssertFalse(player.armed, "After a device change the operator arms again")
     }
 }
+
+extension USBTests {
+    @MainActor
+    func testQueuedPlayDoesNotSurviveStopRemapOrSongChange() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+        defer { player.endLive() }
+        let files = try Demo.write(to: dir, rate: 48000)
+        try player.load(files)
+        for i in 0..<3 { player.assign(.music, to: i) }
+        player.selectUSB(fixture)
+        for (i,c) in [5,5,7,11].enumerated() { player.mapUSB(c,to:i) }
+        // Stay on the main actor so no preload can finish before each cancellation.
+        try player.goLive()
+        try player.play()
+        XCTAssertTrue(player.playWhenReady)
+        player.stop()
+        XCTAssertFalse(player.playWhenReady, "Stop cancels queued playback")
+        try player.play()
+        player.mapUSB(13, to:3)
+        XCTAssertFalse(player.playWhenReady, "Remapping cancels queued playback")
+        try player.play()
+        try player.load(files)
+        XCTAssertFalse(player.playWhenReady, "Changing songs cancels queued playback")
+    }
+
+    @MainActor
+    func testDeviceConfirmationCannotTransferToAnotherInterface() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let replacement = device(uid: "different-interface")
+        let files = try Demo.write(to: dir, rate: 48000)
+        for changeSong in [false, true] {
+            let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+            defer { player.endLive() }
+            try player.load(files)
+            for i in 0..<3 { player.assign(.music, to: i) }
+            player.selectUSB(fixture)
+            for (i,c) in [5,5,7,11].enumerated() { player.mapUSB(c,to:i) }
+            try player.goLive()
+            XCTAssertTrue(player.stayArmed)
+            if changeSong { try player.load(files) }
+            player.selectUSB(replacement)
+            XCTAssertFalse(player.stayArmed, "Different UID requires confirmation even when selected from a song")
+            player.selectUSB(fixture)
+            XCTAssertFalse(player.stayArmed, "Returning after an interface change requires fresh confirmation")
+        }
+    }
+}

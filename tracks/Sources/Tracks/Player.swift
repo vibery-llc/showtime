@@ -61,19 +61,20 @@ final class Player: ObservableObject {
     // One confirmed Arm keeps USB output ready for the rest of the session: after a new song, Stop,
     // pause, seek or a remap the player prepares the route again by itself. It still checks every
     // route before it plays. Losing or changing the device, a fault, a mode change or Stop USB output ends it.
-    @Published private(set) var stayArmed = false
-    private var playWhenReady = false
+    @Published private var confirmedDevice: USBDevice?
+    var stayArmed: Bool { confirmedDevice != nil }
+    private(set) var playWhenReady = false
 
     /// The operator's one confirmed Arm.
     func goLive() throws {
         guard mode == .usb, benchEnabled, !offlineOnly else { throw RoutingError.offline }
-        stayArmed = true
         try armUSB()
+        confirmedDevice = device
     }
 
     /// Stop USB output and stop re-arming.
     func endLive() {
-        stayArmed = false
+        confirmedDevice = nil
         playWhenReady = false
         stop()
     }
@@ -119,6 +120,7 @@ final class Player: ObservableObject {
 
     func selectUSB(_ next: USBDevice?) {
         guard mode == .usb else { return }
+        if next != confirmedDevice { confirmedDevice = nil }
         stop()
         device = next
         outputs = Array(repeating: 0, count: stems.count)
@@ -140,12 +142,12 @@ final class Player: ObservableObject {
     }
 
     func refreshUSB(_ devices: [USBDevice]) {
-        guard let device, !devices.contains(device) else { return }
+        guard let device = device ?? confirmedDevice, !devices.contains(device) else { return }
         failUSB("Selected USB device unavailable or changed. Reassign outputs.")
     }
 
     private func failUSB(_ message: String, stalled: Bool = false) {
-        stayArmed = false
+        confirmedDevice = nil
         playWhenReady = false
         let attempted = usb != nil && (playing || !armed)
         if attempted && !playing { halReport = usb?.diagnostics(final: true) }
@@ -199,6 +201,7 @@ final class Player: ObservableObject {
 
     func previewUSB() async throws -> [Float] {
         guard mode == .usb, !playing, let device else { throw USBError("No stopped USB route.") }
+        playWhenReady = false
         disarm()
         let route = USBRoute(device: device, outputs: outputs)
         let snapshot = stems
@@ -266,7 +269,14 @@ final class Player: ObservableObject {
     func load(_ urls: [URL]) throws {
         manifest = nil
         lastSlide = nil
-        if mode == .usb { selectUSB(nil) }
+        if mode == .usb {
+            // Only the song transition may temporarily clear the selection without
+            // revoking consent. selectUSB checks the next song’s exact device.
+            stop()
+            device = nil
+            outputs = Array(repeating: 0, count: stems.count)
+            usbNotice = nil
+        }
         let imported = try urls.map(ImportedFile.init)
         let tracks = try imported.map { try AVAudioFile(forReading: $0.url) }
         guard !tracks.isEmpty, tracks.allSatisfy({
@@ -298,7 +308,7 @@ final class Player: ObservableObject {
 
     func setMode(_ next: OutputMode) {
         guard next != mode else { return }
-        stayArmed = false
+        confirmedDevice = nil
         stop()
         discardGraph()
         mode = next
@@ -465,6 +475,7 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        playWhenReady = false
         clock = nil
         if playing, let usb {
             halReport = usb.diagnostics(final: true)
