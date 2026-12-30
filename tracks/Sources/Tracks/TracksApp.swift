@@ -217,7 +217,7 @@ struct Mixer: View {
     }
 
     private var section: String? {
-        player.manifest?.sections.last(where: { $0.at <= player.position })?.label
+        player.currentSection.map { player.sections[$0].label }
     }
 
     private var main: some View {

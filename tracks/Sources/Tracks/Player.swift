@@ -620,6 +620,7 @@ final class Player: ObservableObject {
     func stop() {
         pause()
         position = 0
+        lastSlide = nil
     }
 
     /// Send the slide markers passed since the last call. When several are due at once (a start in the
@@ -656,6 +657,8 @@ final class Player: ObservableObject {
         resetCue()
         if resume { pause() }
         position = min(duration, max(0, seconds))
+        // Preview the stopped selection without sending a live MIDI cue.
+        lastSlide = manifest?.slides.last { $0.at <= position }
         if resume && offlineOnly {
             if position < duration { rehearse() }
             return

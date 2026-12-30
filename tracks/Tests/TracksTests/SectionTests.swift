@@ -72,6 +72,21 @@ extension SectionTests {
     }
 
     @MainActor
+    func testStoppedSectionSelectionPreviewsOnlyItsOwnLyrics() async throws {
+        let p = try player()
+        var notes = [Int]()
+        p.sendSlide = { notes.append($0) }
+        p.rehearse()
+        p.advanceRehearsal(by: 7.2)
+        XCTAssertEqual(p.lastSlide?.slide, 2)
+        p.stop()
+        XCTAssertNil(p.lastSlide)
+        p.selectSection(1)
+        XCTAssertEqual(p.lastSlide?.slide, 1)
+        XCTAssertTrue(notes.isEmpty)
+    }
+
+    @MainActor
     func testSilentJumpAnticipatesDestinationLyricsAndSuppressesSkippedSlide() async throws {
         let p = try player()
         XCTAssertEqual(p.sections.map(\.label), ["Start", "Verse", "Bridge"])
