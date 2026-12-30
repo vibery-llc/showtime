@@ -37,3 +37,13 @@ Use rendered audio. Tracks does not read .logicx or .als projects, tempo maps, M
 In the normal launch mode, **Stereo music** can play Music through the system device. Cue is never scheduled, including on solo or fallback. Space toggles play/pause. Stop rewinds. Mute wins over solo. Changing mode stops and resets transport. An engine configuration notification stops playback and discards the graph. No automatic cue fallback exists. Music may follow system device routing. A mislabeled stem or a click baked into Music cannot be isolated by software here.
 
 Dedicated cue playback requires the opt-in USB bench mode. No saved assignments, setlists or booth controls. Real interface mapping, hardware changes, FOH isolation and monitoring require a separate authorized bench test.
+
+## Music director workspace
+
+Open **Tracks** from the Mac panel or Presenter, or choose **Window → Tracks**. The native window and optional standalone player share the same Swift package. The integrated window defaults to a silent rehearsal clock. Play, pause, seek and section changes advance the interface without audio or outgoing MIDI. The standalone player retains its original stereo default. To explicitly opt into system stereo in the integrated app, launch with `--tracks-stereo`. Never use system stereo on a live booth computer. The supervised `--usb-bench` and silent `--offline` switches take priority.
+
+Select a song from the set folder. Stacked peaks come from each audio file on a common time axis. Dim rows indicate excluded stems. Section widths use song.json times in seconds. Click a section to start there when stopped, or queue it at the next boundary when playing. **Once** repeats the current section one time. **Loop** holds it until cancelled. A new cue replaces the previous one. Pause, seek and stop reset the cue. USB changes happen inside the render buffer. System stereo is a preview and can gap when restarting. Opening lyric markers up to two seconds early (at most half the current section) are treated as leads.
+
+While stopped and disarmed, use the song key menu to render music in another key. Click and guide must be assigned Cue. The original files stay unchanged. Key choices apply to this load only. The independent ambient pad follows the effective key across song selections. Confirm a missing recorded key before starting the pad. Stop song leaves the pad running, Stop all cuts it. Pads are unavailable in USB and split modes.
+
+Presenter still needs the matching song, arrangement and service key. MIDI carries slide indexes only. Check the stage chart and upcoming lyrics separately before use.

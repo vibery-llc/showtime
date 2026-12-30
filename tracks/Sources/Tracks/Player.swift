@@ -38,6 +38,8 @@ struct Stem: Equatable {
     var solo = false
 }
 
+enum SectionRepeat { case off, once, loop }
+
 @MainActor
 final class Player: ObservableObject {
     @Published private(set) var playing = false
@@ -108,6 +110,85 @@ final class Player: ObservableObject {
     private var nextReading = 0.0
     private var lastProgress = 0.0
     private var drainUntil: Double?
+
+    @Published private(set) var repeatMode: SectionRepeat = .off
+    @Published private(set) var queuedSection: Int?
+    private var jump: (boundary: Double, target: Double)?
+    private var observedJumps: UInt32 = 0
+    private var rehearsalTick = 0.0
+
+    var sections: [SongManifest.Marker] {
+        var seen = Set<Double>()
+        return (manifest?.sections ?? []).filter { marker in
+            marker.at >= 0 && marker.at < duration && seen.insert(marker.at).inserted
+        }
+    }
+    var currentSection: Int? { sections.lastIndex { $0.at <= position } }
+    var sectionEnd: Double { sections.first { $0.at > position }?.at ?? duration }
+
+    func selectSection(_ index: Int) {
+        guard sections.indices.contains(index) else { return }
+        let target = sections[index].at
+        guard playing else { seek(target); return }
+        repeatMode = .off
+        queuedSection = index
+        jump = (sectionEnd, target)
+        updateCue()
+    }
+
+    func setRepeat(_ mode: SectionRepeat) {
+        guard mode != .off, let currentSection, position < duration else { cancelCue(); return }
+        queuedSection = nil
+        repeatMode = mode
+        jump = (sectionEnd, sections[currentSection].at)
+        updateCue()
+    }
+
+    func cancelCue() {
+        resetCue()
+        updateCue()
+    }
+
+    private func resetCue() {
+        jump = nil
+        repeatMode = .off
+        queuedSection = nil
+    }
+
+    private func updateCue() {
+        usb?.schedule(jump, loop: repeatMode == .loop)
+        guard playing else { return }
+        // The operator can change their mind after a lyric has already pre-rolled.
+        fireMarkers(upTo: position, resync: true)
+    }
+
+    /// A clock only. No AVAudioEngine, HAL session or external MIDI in rehearsal.
+    func rehearse() {
+        guard offlineOnly, !playing, mode != .split, duration > 0 else { return }
+        if position >= duration { position = 0 }
+        rehearsalTick = ProcessInfo.processInfo.systemUptime
+        startClock()
+    }
+
+    func advanceRehearsal(by seconds: Double) {
+        guard offlineOnly, playing, seconds.isFinite, seconds >= 0 else { return }
+        rehearsalTick = ProcessInfo.processInfo.systemUptime
+        let next = position + seconds
+        if let jump, next >= jump.boundary {
+            let over = next - jump.boundary
+            if repeatMode == .loop {
+                position = jump.target + over.truncatingRemainder(dividingBy: jump.boundary - jump.target)
+            } else {
+                position = jump.target + over
+                resetCue()
+            }
+            fireMarkers(upTo: position, resync: true)
+        } else {
+            position = next
+            fireMarkers(upTo: position)
+        }
+        if position >= duration { stop() }
+    }
 
     var usbProblem: String? {
         guard let device else { return "No USB device assigned." }
@@ -222,6 +303,8 @@ final class Player: ObservableObject {
         armed = false
         do {
             if position >= duration { position = 0 }
+            observedJumps = 0
+            session.schedule(jump, loop: repeatMode == .loop)
             try session.start(at: position)
             halReport = session.diagnostics()
             nextReading = 0
@@ -266,9 +349,28 @@ final class Player: ObservableObject {
         }
     }
 
+    // Prepare all replacement files before switching, retaining the current mix and route.
+    func replaceMusic(_ urls: [URL]) throws {
+        guard urls.count == stems.count, !playing, !stayArmed, !armed, !preparingUSB else {
+            throw RoutingError.changed
+        }
+        let imported = try urls.map(ImportedFile.init)
+        let tracks = try imported.map { try AVAudioFile(forReading: $0.url) }
+        guard files.indices.allSatisfy({ i in
+            files[i].length == tracks[i].length &&
+            files[i].processingFormat.sampleRate == tracks[i].processingFormat.sampleRate &&
+            (stems[i].role == .music || urls[i] == stems[i].url)
+        }) else { throw RoutingError.changed }
+        stop()
+        discardGraph()
+        files = tracks
+        stems = stems.enumerated().map { i, stem in
+            guard stem.role == .music else { return stem }
+            return Stem(source: imported[i], role: stem.role, volume: stem.volume, muted: stem.muted, solo: stem.solo)
+        }
+    }
+
     func load(_ urls: [URL]) throws {
-        manifest = nil
-        lastSlide = nil
         if mode == .usb {
             // Only the song transition may temporarily clear the selection without
             // revoking consent. selectUSB checks the next song’s exact device.
@@ -288,6 +390,8 @@ final class Player: ObservableObject {
             ])
         }
         stop()
+        manifest = nil
+        lastSlide = nil
         playbackError = nil
         if mode != .usb { mode = .stereo }
         outputs = Array(repeating: 0, count: tracks.count)
@@ -302,6 +406,8 @@ final class Player: ObservableObject {
         stop()
         discardGraph()
         files = []
+        manifest = nil
+        lastSlide = nil
         stems = []
         duration = 0
     }
@@ -425,6 +531,10 @@ final class Player: ObservableObject {
 
     private func tick() {
         guard playing else { return }
+        if offlineOnly {
+            advanceRehearsal(by: ProcessInfo.processInfo.systemUptime - rehearsalTick)
+            return
+        }
         if mode == .usb {
             guard let usb, !usb.fault else {
                 failUSB("USB output stopped. Verify the device and assignments.")
@@ -435,10 +545,18 @@ final class Player: ObservableObject {
                 halReport = usb.diagnostics()
                 nextReading = now + 0.2
             }
-            let current = usb.seconds
-            if position != current { lastProgress = now }
-            position = current
-            fireMarkers(upTo: position)
+            let cursor = usb.cursor
+            let jumped = cursor.jumps != observedJumps
+            if position != cursor.seconds || jumped { lastProgress = now }
+            observedJumps = cursor.jumps
+            position = cursor.seconds
+            // A cue arriving after its boundary missed the callback. Don't suppress
+            // lyrics for the rest of the song or leave a stale loop in the UI.
+            if let jump, position >= jump.boundary || (jumped && repeatMode != .loop) {
+                resetCue()
+                usb.schedule(nil, loop: false)
+            }
+            fireMarkers(upTo: position, resync: jumped)
             if usb.finished {
                 // The HAL counts a frame as rendered when it fills the buffer, before the device plays it.
                 // Let the last buffers reach the speakers before stopping the device.
@@ -457,6 +575,14 @@ final class Player: ObservableObject {
             return
         }
         updatePosition()
+        // System-output preview has no shared HAL callback. Restart all music
+        // nodes together at the next timer tick after the section ends.
+        if let jump, position >= jump.boundary {
+            let looping = repeatMode == .loop
+            seek(jump.target)
+            if looping && playing { setRepeat(.loop) }
+            return
+        }
         fireMarkers(upTo: position)
         if position >= duration { stop() }
     }
@@ -475,6 +601,7 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        resetCue()
         playWhenReady = false
         clock = nil
         if playing, let usb {
@@ -483,34 +610,60 @@ final class Player: ObservableObject {
         }
         disarm()
         rearmSoon()
-        if playing && mode == .stereo { updatePosition() }
+        if playing && !offlineOnly && mode == .stereo { updatePosition() }
         reference = nil
         if !nodes.isEmpty { engine.stop() }
         for node in nodes { node.stop() }
         playing = false
+        lastSlide = manifest?.slides.last { $0.at <= position }
     }
 
     func stop() {
         pause()
         position = 0
+        lastSlide = nil
     }
 
     /// Send the slide markers passed since the last call. When several are due at once (a start in the
     /// middle of a song, a late timer), only the latest goes out, so the screens never flash through slides.
-    func fireMarkers(upTo now: Double) {
+    func fireMarkers(upTo now: Double, resync: Bool = false) {
         guard let marks = manifest?.slides, !marks.isEmpty else { return }
-        let due = marks.filter { $0.at > firedThrough && $0.at <= now }
-        firedThrough = max(firedThrough, now)
-        guard let mark = due.last, let slide = mark.slide else { return }
+        var mark = marks.last { $0.at <= now }
+        if let jump {
+            // The set format puts each opening slide shortly before its section.
+            // Remap the destination's lead time onto the outgoing section and
+            // suppress the skipped section's own lead. A slide at the start of
+            // the current section is never the following section's lead.
+            let start = currentSection.map { sections[$0].at } ?? 0
+            let lead = min(2, (jump.boundary - start) * 0.5)
+            if let opening = marks.last(where: { $0.at < jump.boundary }),
+               opening.at >= jump.boundary - lead, opening.at <= now, jump.boundary < duration {
+                mark = marks.last { $0.at < opening.at }
+            }
+            if let target = marks.last(where: { $0.at <= jump.target }),
+               now >= jump.boundary - min(lead, jump.target - target.at) {
+                mark = target
+            }
+        }
+        defer { firedThrough = now }
+        guard let mark, let slide = mark.slide else { lastSlide = nil; return }
+        guard mark != lastSlide || (!resync && firedThrough < 0) else { return }
         lastSlide = mark
-        sendSlide?(slide)
+        if !offlineOnly { sendSlide?(slide) }
     }
 
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
         let resume = playing
+        resetCue()
         if resume { pause() }
         position = min(duration, max(0, seconds))
+        // Preview the stopped selection without sending a live MIDI cue.
+        lastSlide = manifest?.slides.last { $0.at <= position }
+        if resume && offlineOnly {
+            if position < duration { rehearse() }
+            return
+        }
         if resume && mode == .usb && stayArmed && position < duration { playWhenReady = true }
         if resume && mode != .usb && position < duration {
             do { try play() }
