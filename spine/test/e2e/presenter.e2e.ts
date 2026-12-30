@@ -807,6 +807,13 @@ test("Enlarging and restoring the monitors preserves elapsed countdown time", as
     expect(await seconds()).toBeLessThanOrEqual(startTime - 29);
     expect(await seconds(words)).toBeLessThanOrEqual(startTime - 29);
   }
+  await page.screenshot({ path: PROOF + "/clock-start.png" });
+  // A renderer loaded late must inherit the elapsed time from the parent.
+  await page.locator("#stageframe").evaluate((frame: HTMLIFrameElement) => frame.contentWindow!.location.reload());
+  await page.frameLocator("#stageframe").locator("#timer").waitFor();
+  await expect(timer).toContainText("to go");
+  await page.screenshot({ path: PROOF + "/clock-reload.png" });
+  expect(await seconds()).toBeLessThanOrEqual(startTime - 29);
 });
 
 test("confidence preserves ChordPro positions, transposes slash bass and keeps public lyrics clean", async ({ page }) => {

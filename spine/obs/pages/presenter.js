@@ -1231,15 +1231,20 @@
   function load() { return call('GET', '/api/presenter').then(function (s) { since = s.rev; show(s); }); }
   // Both muted previews share this long poll. Independent output tabs still poll on their own.
   // Opening several screens otherwise consumes the browser's six connections and can stall Next.
-  var snapshot = null;
+  var snapshot = null, receivedAt = 0;
   function publish(live) {
     snapshot = live;
+    receivedAt = Date.now();
     ['liveframe', 'stageframe'].forEach(function (id) {
       var target = $(id).contentDocument;
       if (target) target.dispatchEvent(new CustomEvent('showtime:monitor', { detail: live }));
     });
   }
-  window.monitorSnapshot = function () { return snapshot; };
+  window.monitorSnapshot = function () {
+    if (!snapshot || typeof snapshot.now !== 'number') return snapshot;
+    // A late or reloaded frame reads an older snapshot while the long poll waits.
+    return Object.assign({}, snapshot, { now: snapshot.now + (Date.now() - receivedAt) / 1000 });
+  };
   function watch() {
     fetch('/api/presenter/live?since=' + (snapshot ? snapshot.rev : 0), { headers: { 'X-Kit-Token': token }, cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
