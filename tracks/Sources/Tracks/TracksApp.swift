@@ -152,8 +152,13 @@ struct Mixer: View {
         Menu {
             if SongKey(recordedKey) == nil {
                 Section("Confirm recorded key") {
-                    ForEach(SongKey.names, id: \.self) { name in
-                        Button(name) { suppliedKey = name; pad.follow(SongKey(name)) }
+                    ForEach(["Major", "Minor"], id: \.self) { quality in
+                        Menu(quality) {
+                            ForEach(SongKey.names, id: \.self) { root in
+                                let name = root + (quality == "Minor" ? "m" : "")
+                                Button(name) { suppliedKey = name; pad.follow(SongKey(name)) }
+                            }
+                        }
                     }
                 }
             } else {
