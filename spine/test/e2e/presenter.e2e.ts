@@ -1133,3 +1133,19 @@ test("a text draft survives a rejected edit and is read-only while saving", asyn
   await page.locator("#textcancel").click();
   await expect(page.locator("#grid .tile .pic").first()).toHaveText("Tuesday");
 });
+
+test("a stage message leaves keyboard focus on slide options, with active editing locked", async ({page}) => {
+  const {base, token} = await start();
+  const send = (data: object) => page.request.post(base + "/api/presenter", {headers:{"X-Kit-Token":token},data});
+  await send({command:"service.add",type:"text",text:"First\n\nSecond"});
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await page.locator("#grid .tile").first().click();
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+  await expect.soft(page.getByRole("button",{name:"Edit text"})).toBeDisabled({timeout:600});
+  await page.locator("#itemhead summary").focus();
+  await send({command:"message",text:"Hello"});
+  await expect(page.locator("#message")).toHaveValue("Hello");
+  await page.keyboard.press("Space");
+  await expect(page.locator("#advanceinput")).toBeVisible({timeout:800});
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+});

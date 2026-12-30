@@ -130,7 +130,7 @@
       ask('Remove “' + it.title + '” from this service?', 'Remove', function () {
         // The row that opened the dialog is about to disappear.
         editService.focus();
-        act({command:'service.remove', id:it.id}).catch(function () {});
+        act({command:'service.remove', id:it.id, textVersion:it.textVersion, deckVersion:it.deckVersion}).catch(function () {});
       });
     });
     return tools;
@@ -232,6 +232,8 @@
     var focus = document.activeElement;
     var typing = focus && (focus.id === 'orderinput' || focus.id === 'advanceinput') && head.dataset.item === chosen
       ? { id: focus.id, value: focus.value, start: focus.selectionStart, end: focus.selectionEnd } : null;
+    // A background refresh must not turn Space on an editor control into Next.
+    var restore = focus && head.contains(focus) && head.dataset.item === chosen;
     var expanded = head.dataset.item === chosen && head.querySelector('details[open]');
     head.dataset.item = chosen || '';
     head.replaceChildren();
@@ -264,6 +266,9 @@
     } else if (it.type === 'text' || it.type === 'pictures') {
       if (it.type === 'text') {
         var change = document.createElement('button'); change.type = 'button'; change.textContent = 'Edit text';
+        change.id = 'editText';
+        change.disabled = state.live.showing && state.live.itemId === it.id;
+        if (change.disabled) change.title = 'Clear this slide or show another item to edit the text.';
         change.addEventListener('click', function () { openText(it); });
         head.appendChild(change);
       }
@@ -289,6 +294,11 @@
       box.addEventListener('change', function () { act({ command: 'service.update', id: it.id, loop: box.checked }); });
       loop.append(box, document.createTextNode(' Loop'));
       head.appendChild(loop);
+    }
+    if (restore && !typing) {
+      var target = focus.id && $(focus.id);
+      if (!target || target.disabled) target = head.querySelector('summary');
+      if (target) target.focus({preventScroll:true});
     }
     var next = upNext();
     if (!it.slides.length) {

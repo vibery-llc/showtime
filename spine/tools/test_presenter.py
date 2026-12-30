@@ -452,6 +452,8 @@ def text_revisions(tmp):
     check(restored.snapshot()["theme"]["color"] == "#abcdef", "a custom look can also style a text item")
     restored.change({"command": "take", "itemId": initial["service"]["items"][0]["id"], "slide": 0})
     check(restored.snapshot()["theme"] == restored.settings["theme"], "an unstyled item keeps the service theme")
+    check(refused(lambda: restored.change({"command": "service.remove", "id": item["id"], "textVersion": version}), "text changed"),
+          "an old delete confirmation cannot remove revised slides")
 
 
 def replace_powerpoint(tmp):
@@ -514,6 +516,9 @@ def replace_powerpoint(tmp):
     made.change({"command": "next"})
     check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
     check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")
+    made.change({"command": "clear"})
+    check(refused(lambda: made.change({"command": "service.remove", "id": target, "deckVersion": version}), "changed"),
+          "an old delete confirmation cannot remove a revised PowerPoint")
 
 
 def through_spine(tmp):
@@ -1163,7 +1168,7 @@ def sunday_items(tmp):
     made.change({"command": "service.update", "id": count, "to": "9:00"})
     made.change({"command": "take", "itemId": count, "slide": 0})
     check(made.snapshot()["until"] < clock[0], "a time already gone today shows as zero")
-    made.change({"command": "service.remove", "id": names})
+    made.change({"command": "service.remove", "id": names, "textVersion": revised["textVersion"]})
     made.change({"command": "take", "itemId": count, "slide": 0})
     check(not made.tick() and made.live["itemId"] == count and made.live["at"] is None,
           "a countdown at the end of the service stays at zero")
@@ -1461,7 +1466,7 @@ def song_editing(tmp):
     made._item(text_id)["cues"] = {"1": {"channel": 1, "note": 74, "velocity": 127}}
     made.change({"command": "service.update", "id": text_id, "text": "Second\n\nThird"})
     check(made._item(text_id)["cues"] == {"0": {"channel": 1, "note": 74, "velocity": 127}}, "a text slide's cue follows its words when an earlier slide is taken out")
-    made.change({"command": "service.remove", "id": text_id})
+    made.change({"command": "service.remove", "id": text_id, "textVersion": made._item(text_id)["textVersion"]})
 
     # lines and looks
     check(refused(lambda: made.change({"command": "song.set", "songId": song_id, "lines": 40})), "a song's lines per slide is checked")

@@ -2089,9 +2089,7 @@ def do_service_move(self, asked, cues):
 
 
 def do_service_remove(self, asked, cues):
-    item = self._item(_need_id(asked))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked, "id")
     if self.live["itemId"] == item["id"] and self.live["showing"]:
         raise PresenterError("Clear the slide before removing the item that is live.")
     self.service["items"].remove(item)
@@ -2111,9 +2109,9 @@ def do_service_new(self, asked, cues):
     self._save_service()
 
 
-def _slide_target(self, asked):
-    """Check the rendered revision under the change lock before using a slide number."""
-    item = self._item(_need_id(asked, "itemId"))
+def _slide_target(self, asked, key="itemId"):
+    """Check the rendered revision under the change lock before a destructive or live action."""
+    item = self._item(_need_id(asked, key))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
     _check_text_version(item, asked)
