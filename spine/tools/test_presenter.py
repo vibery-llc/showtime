@@ -405,6 +405,55 @@ class Spine:
         return self.inner.ask(method, path, body, token=token, headers=headers)
 
 
+def text_revisions(tmp):
+    """The editor and an older volunteer tab share the same service."""
+    made = P.Presenter(tmp, clock=lambda: 60)
+    made.change({"command": "service.add", "type": "text", "text": "Welcome"})
+    initial = made.change({"command": "service.add", "type": "text", "title": "Sunday",
+                           "text": "First\n\nSecond", "look": "Twilight"})
+    item = initial["service"]["items"][1]
+    version = item.get("textVersion", "legacy")
+    target = {"itemId": item["id"], "slide": 1, "textVersion": version}
+    edit = {"command": "service.update", "id": item["id"], "textVersion": version,
+            "title": "Revised", "text": "Updated\n\nDetails", "look": "Paper"}
+    check(len(initial.get("textLooks", [])) >= 4 and item.get("look") == "Twilight",
+          "a fresh service offers text themes and remembers the one chosen on add")
+    check(refused(lambda: made.change(dict(edit, text="A\n\nB", look="Missing"))), "an unknown text theme is refused")
+    check(refused(lambda: made.change(dict(edit, style="corner"))), "an invalid text style is refused")
+    check(made.state()["service"] == initial["service"], "a failed edit does not partially change the item")
+    made = P.Presenter(tmp, clock=lambda: 60)
+    made.change(dict(target, command="take"))
+    before = made.snapshot()
+    check(before["theme"]["background"] == "#182641", "the audience gets the text item's own theme")
+    check(refused(lambda: made.change(edit), "clear") and made.snapshot() == before,
+          "a text edit cannot change a slide on screen")
+    made.change({"command": "clear", "layer": "slide"})
+    cleared = made.snapshot()
+    cue = {"channel": 1, "note": 71, "velocity": 127}
+    made.change(dict(target, command="cue.set", cue=cue))
+    check(refused(lambda: made.change(edit), "cue"), "an edit cannot orphan a lighting cue")
+    made.change(dict(target, command="cue.set", cue=None))
+    saved = made.change(edit)["service"]["items"][1]
+    check(saved.get("textVersion", "legacy") != version and saved.get("look") == "Paper",
+          "a revision saves the changed look and rotates the text version")
+    check(made.snapshot()["slide"] is None and (made.snapshot()["next"] or {}).get("text") == "Updated",
+          "a cleared text revision stays off screen and resumes on its first slide")
+    check(made.snapshot()["theme"] == cleared["theme"], "saving a new look cannot recolor a cleared screen")
+    stale = dict(target, slide=0)
+    for action in [edit, dict(stale, command="take"), dict(stale, command="cue.set", cue=cue),
+                   {"command": "take", "itemId": item["id"], "slide": 0}]:
+        check(refused(lambda: made.change(action), "text changed"), "old tab refused for " + action["command"])
+    restored = P.Presenter(tmp)
+    check(restored.state()["service"]["items"][1] == saved, "the revised text item survives restart")
+    restored.change({"command": "settings.save", "settings": {"looks": [{"name": "Custom", "color": "#abcdef"}]}})
+    changed = restored.change(dict(edit, textVersion=saved.get("textVersion"), look="Custom"))
+    updated = changed["service"]["items"][1]
+    restored.change(dict(stale, command="take", textVersion=updated.get("textVersion")))
+    check(restored.snapshot()["theme"]["color"] == "#abcdef", "a custom look can also style a text item")
+    restored.change({"command": "take", "itemId": initial["service"]["items"][0]["id"], "slide": 0})
+    check(restored.snapshot()["theme"] == restored.settings["theme"], "an unstyled item keeps the service theme")
+
+
 def replace_powerpoint(tmp):
     """Exercise the actual import handler. Stub only native slide rendering for cross-platform runs."""
     import io
@@ -1101,9 +1150,14 @@ def sunday_items(tmp):
     # lower thirds
     shown = made.snapshot()["slide"]
     check(shown["lower"] is True and shown["text"] == "Ana Ruiz\nBaptized today", "a lower-third slide reaches the screens marked as one")
-    made.change({"command": "service.update", "id": names, "style": "full"})
-    check(not made.snapshot()["slide"]["lower"], "the same text can fill the screen again")
+    style = {"command": "service.update", "id": names, "style": "full"}
+    check(refused(lambda: made.change(style), "clear"), "a style change cannot interrupt live output")
+    made.change({"command": "clear"})
     check(refused(lambda: made.change({"command": "service.update", "id": names, "style": "corner"}), "lower third"), "an unknown text style is refused")
+
+    revised = made.change(style)["service"]["items"][-1]
+    made.change({"command": "take", "itemId": names, "slide": 0, "textVersion": revised.get("textVersion")})
+    check(not made.snapshot()["slide"]["lower"], "the same text can fill the screen again")
 
     # a countdown whose time has gone stays at 0:00, and one with nothing after it stops at zero
     made.change({"command": "service.update", "id": count, "to": "9:00"})
@@ -1621,6 +1675,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         chordpro_tabs(tmp)
     with tempfile.TemporaryDirectory() as tmp:
+        text_revisions(Path(tmp) / "text")
         replace_powerpoint(tmp)
         through_spine(tmp)
     print(f"\n{len(failures)} failed" if failures else "\nAll presenter checks passed.")
