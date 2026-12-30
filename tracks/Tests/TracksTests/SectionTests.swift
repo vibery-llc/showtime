@@ -72,6 +72,18 @@ extension SectionTests {
     }
 
     @MainActor
+    func testPauseDropsPreRolledDestination() async throws {
+        let p = try player()
+        p.rehearse()
+        p.selectSection(2)
+        p.advanceRehearsal(by: 2.1)
+        XCTAssertEqual(p.lastSlide?.slide, 2)
+        p.pause()
+        XCTAssertNil(p.queuedSection)
+        XCTAssertEqual(p.lastSlide?.slide, 0)
+    }
+
+    @MainActor
     func testStoppedSectionSelectionPreviewsOnlyItsOwnLyrics() async throws {
         let p = try player()
         var notes = [Int]()

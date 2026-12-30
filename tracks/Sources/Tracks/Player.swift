@@ -615,6 +615,7 @@ final class Player: ObservableObject {
         if !nodes.isEmpty { engine.stop() }
         for node in nodes { node.stop() }
         playing = false
+        lastSlide = manifest?.slides.last { $0.at <= position }
     }
 
     func stop() {
