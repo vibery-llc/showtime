@@ -781,6 +781,34 @@ test("Presenter monitors show both actual outputs, enlarge together and follow l
   expect(failures).toEqual([]);
 });
 
+test("Enlarging and restoring the monitors preserves elapsed countdown time", async ({ page }) => {
+  const { base, token } = await start();
+  await page.clock.install();
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const then = new Date(Date.now() + 5 * 60_000);
+  await page.locator("#addItems summary").click();
+  await page.locator("#addcountdown").click();
+  await page.locator("#countto").fill(then.getHours() + ":" + String(then.getMinutes()).padStart(2, "0"));
+  await page.locator("#countform button.primary").click();
+  await page.locator("#grid .tile").first().click();
+  const timer = page.frameLocator("#stageframe").locator("#timer");
+  const words = page.frameLocator("#liveframe").locator(".count");
+  await expect(timer).toContainText("to go");
+  const seconds = async (source = timer) => {
+    const [m, s] = (await source.innerText()).split(" ")[0].split(":").map(Number);
+    return m * 60 + s;
+  };
+  const startTime = await seconds();
+  await page.clock.fastForward(30_000);
+  expect(await seconds()).toBeLessThanOrEqual(startTime - 29);
+  for (const name of ["Enlarge monitors", "Restore monitors"]) {
+    await page.getByRole("button", { name }).click();
+    await page.clock.fastForward(1_000);
+    expect(await seconds()).toBeLessThanOrEqual(startTime - 29);
+    expect(await seconds(words)).toBeLessThanOrEqual(startTime - 29);
+  }
+});
+
 test("confidence preserves ChordPro positions, transposes slash bass and keeps public lyrics clean", async ({ page }) => {
   const { base, token } = await start();
   await page.goto(base + "/obs/pages/presenter.html#" + token);

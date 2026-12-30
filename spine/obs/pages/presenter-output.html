@@ -268,9 +268,14 @@
     fit(now, 9);
   }
 
-  function draw(live) {
-    last = live;
+  function receive(live) {
+    // A resize must not rewind countdowns by recalibrating against a cached timestamp.
     if (typeof live.now === 'number') skew = live.now * 1000 - Date.now();
+    last = live;
+    draw(live);
+  }
+
+  function draw(live) {
     if (screen === 'stage') { tick(); stage(live); }   // the clock's lines first: the words fit what is left
     else audience(live);
     tick();
@@ -281,7 +286,7 @@
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (live) {
         $('lost').classList.remove('on');
-        if (live.rev !== since) { since = live.rev; draw(live); }
+        if (live.rev !== since) { since = live.rev; receive(live); }
         poll();
       })
       .catch(function () { $('lost').classList.add('on'); setTimeout(poll, 1000); });
@@ -291,7 +296,7 @@
   if (silent && window.frameElement && window.parent.monitorSnapshot) {
     function updateMonitor(live) {
       $('lost').classList.toggle('on', !live);
-      if (live) draw(live);
+      if (live) receive(live);
     }
     document.addEventListener('showtime:monitor', function (event) { updateMonitor(event.detail); });
     var first = window.parent.monitorSnapshot();
