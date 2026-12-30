@@ -165,3 +165,19 @@ test("monitor only unmutes opted-in music and Stop disarms it", async ({ page })
   await expect(page.locator("#monitor")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("body")).toHaveJSProperty("mixGain", 0);
 });
+
+test("compound cue names stay locked regardless of casing", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("CUEVOX.wav"), wav("vocalcues.wav"), wav("Bass.wav")]);
+  await expect(page.locator("#lanes button:disabled")).toHaveCount(2, { timeout: 1500 });
+});
+
+test("a cached navigation cannot restore the prior user's files", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav")]);
+  await expect(page.locator("#lanes")).toContainText("Bass");
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(page.locator("#lanes canvas")).toHaveCount(0, { timeout: 1500 });
+  await expect(page.locator("#play")).toBeDisabled();
+  await expect(page.locator("#setlist")).not.toContainText("1 stems");
+});

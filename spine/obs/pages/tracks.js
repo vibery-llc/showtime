@@ -65,10 +65,8 @@
   }
 
   function cue(name) {
-    const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/);
-    if (/click|guide|metronome|countin|cuetrack|split/.test(words.join(''))) return true;
-    return words.some((w, n) => /^(clicks?|guides?|cues?|countin|metronome|splits?)$/.test(w)
-      || (w === 'count' && words[n + 1] === 'in'));
+    // Fail closed for joined labels such as CUEVOX and SpokenCues.
+    return /click|guide|metronome|countin|cue|split/.test(name.toLowerCase().replace(/[^a-z]/g, ''));
   }
 
   function sections(markers, duration) {
@@ -317,7 +315,12 @@
     $('files').value = '';
     if (files.length) load(files);
   };
-  window.addEventListener('pagehide', stop);
+  window.addEventListener('pagehide', () => {
+    loaded.clear();
+    select(songs[0]);
+    if (audio) audio.close().catch(() => {});
+    audio = null;
+  });
 
   async function poll() {
     try {
