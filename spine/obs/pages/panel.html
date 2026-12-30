@@ -325,6 +325,13 @@
     $('scenenote').textContent = live === null ? '· checking mode' : !live ? '· Practice · log only'
       : !obs || !obs.connected ? '· OBS unavailable'
       : obs.studio ? '· click for Preview · TAKE sends to Program' : '· click to send directly to Program';
+    // Cancel held keyboard and pointer gestures when the action changes under them.
+    var strip = $('scenes');
+    var destination = !live ? 'practice' : !obs || !obs.connected ? 'offline' : obs.studio ? 'preview' : 'program';
+    if (strip.dataset.destination !== destination) {
+      strip.replaceChildren();
+      strip.dataset.destination = destination;
+    }
     var sug = suggestedTargets('scene');
     drawStrip($('scenes'), sceneNames(), 'small', function (b, name) {
       b.classList.toggle('on-program', !!obs && obs.live === name);

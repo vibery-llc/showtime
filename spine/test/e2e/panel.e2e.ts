@@ -149,6 +149,27 @@ test("a Preview click cannot become a Program cut if Studio Mode changes", async
   await expect(page.locator("#pg .name")).toHaveText(original);
 });
 
+test("holding Space on Preview across a mode change cancels the gesture", async ({ page }) => {
+  let studio = true;
+  let clicks = 0;
+  await page.route("**/api/rundown", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.obs.studio = studio;
+    await route.fulfill({ response, json });
+  });
+  page.on("request", request => { if (request.url().endsWith("/api/scene")) clicks++; });
+  await page.goto(await start(false));
+  await expect(page.locator("#scenenote")).toContainText("click for Preview");
+  await page.locator("#scenes .thumb", { hasText: "Closing" }).focus();
+  await page.keyboard.down("Space");
+  studio = false;
+  await expect(page.locator("#scenenote")).toContainText("directly to Program");
+  await page.keyboard.up("Space");
+  await page.waitForResponse("**/api/rundown");
+  expect(clicks).toBe(0);
+});
+
 test("without Studio Mode a scene goes directly to Program", async ({ page }) => {
   await page.goto(await start(false));
   await expect(page.locator("#scenenote")).toContainText("Program");
