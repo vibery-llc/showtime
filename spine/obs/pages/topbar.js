@@ -1,11 +1,11 @@
 /* The top bar every SHOWTIME station shares: the five stations, the service order's now and next,
-   Rehearsal or Live, the stream, and Safe scene. A page puts <div id="showtime-bar" data-station="cameras"></div>
+   OBS control or Practice, the stream, and Safe scene. A page puts <div id="showtime-bar" data-station="cameras"></div>
    where the bar goes and loads this file. Served by tools/spine.py; the state comes from GET /api/station
    (tools/station.py), which every station reads, so all of them agree on the mode and the service order.
 
    It tells the page what it read with a "showtime:station" event on window, whose detail is the whole
-   answer of GET /api/station. window.ShowtimeBar.twoPress(button, armedLabel, run) gives a page the same
-   press-twice guard the bar uses for going Live: the first press arms the button for a few seconds and
+   answer of GET /api/station. window.ShowtimeBar.twoPress(button, armedLabel, run) guards
+   rundown changes: the first press arms the button for a few seconds and
    says what the second press will do. */
 (function () {
   'use strict';
@@ -20,7 +20,7 @@
   var holder = document.getElementById('showtime-bar');
   var token = location.hash.slice(1);
   try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
-  var view = null;
+  var view = null, changing = false, modeRevision = 0;
 
   function svg(path, size) {
     return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
@@ -66,8 +66,8 @@
     '.stb .now span i{font-style:normal;font-weight:400;color:#a9b4c2}',
     '.stb button{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #7f93ad;background:transparent;color:#f6efe0;font:600 15px system-ui,-apple-system,sans-serif;cursor:pointer}',
     '.stb button.armed{background:#f5b83d;color:#0f1620;border-color:#f5b83d}',
-    '.stb #mode{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;letter-spacing:.06em}',
-    '.stb #mode.live{background:#d5353b;border-color:#d5353b;color:#fff}',
+    '.stb #mode{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;letter-spacing:.04em;text-transform:uppercase}',
+    '.stb #mode.control{background:#163d40;border-color:#66e1bf;color:#a7f3dd}.stb #mode.practice{color:#f5b83d;border-color:#f5b83d}',
     '.stb .stream{display:flex;align-items:center;gap:6px;font:700 13px ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.04em;padding:5px 9px;border-radius:6px;border:1px solid #7f93ad;color:#a9b4c2}',
     '.stb .stream.on{border-color:#d5353b;color:#fff;background:#d5353b}',
     '.stb .needs{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#f5b83d;color:#0f1620;font-size:12px;font-weight:700}',
@@ -94,18 +94,23 @@
       + '<nav aria-label="Stations">' + nav + '</nav>'
       + '<div class="now" aria-live="polite"><small id="stb-where">Service order</small><span id="stb-now">Not started</span></div>'
       + '<span class="stream" id="stb-stream" title="Whether OBS is streaming">' + svg('<circle cx="12" cy="12" r="4" fill="currentColor"/>', 12) + '<span>NOT STREAMING</span></span>'
-      + '<button type="button" id="mode" title="Rehearsal: camera and scene takes are written in the log only. Live: they go to OBS. Presenter screens and light cues work the same in both, so a rehearsal can use them.">REHEARSAL</button>'
+      + '<button type="button" id="mode" disabled>Checking…</button>'
       + '<button type="button" id="stb-safe" title="Put the Safe Scene on air at once">' + svg('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>', 16) + 'Safe scene</button>'
       + '<span class="note" id="stb-note" hidden></span>';
     holder.replaceChildren(bar);
 
-    twoPress(document.getElementById('mode'), function () {
-      return view && view.mode === 'live' ? null : 'Press again to go LIVE';
-    }, function () {
-      var to = view && view.mode === 'live' ? 'rehearsal' : 'live';
+    var mode = document.getElementById('mode');
+    mode.addEventListener('click', function () {
+      if (!view || changing) return;
+      changing = true;
+      mode.disabled = true;
+      modeRevision++; // Ignore station polls started before this operator's request.
+      var to = view.mode === 'live' ? 'rehearsal' : 'live';
       ask('POST', '/api/station', { command: 'mode', mode: to }).then(function (a) {
-        if (a.status === 200) apply(a.data); else say(a.data.error || 'The mode did not change.');
-      }).catch(function () { say('The spine did not answer, so the mode did not change.'); });
+        if (a.status === 200) { say(''); apply(a.data); }
+        else say(a.data.error || 'The mode did not change.');
+      }).catch(function () { say('Cannot confirm the mode. Check the station before switching.'); })
+        .finally(function () { changing = false; mode.disabled = false; });
     });
     document.getElementById('stb-safe').addEventListener('click', function () {
       ask('POST', '/api/safe', {}).then(function (a) { say(a.status === 200 ? '' : (a.data.error || 'Safe scene did not go up.')); })
@@ -122,10 +127,14 @@
   function apply(data) {
     view = data;
     var mode = document.getElementById('mode');
-    if (mode && !mode.hasAttribute('data-armed')) {
-      mode.textContent = data.mode === 'live' ? 'LIVE' : 'REHEARSAL';
-      mode.className = data.mode === 'live' ? 'live' : '';
-      mode.setAttribute('aria-label', data.mode === 'live' ? 'Live. Press to go back to Rehearsal.' : 'Rehearsal. Press twice to go Live.');
+    if (mode) {
+      var control = data.mode === 'live';
+      mode.textContent = control ? 'OBS control' : 'Practice';
+      mode.className = control ? 'control' : 'practice';
+      mode.disabled = changing;
+      mode.title = (control ? 'Switch to Practice to log panel takes only.' : 'Enable OBS control to send panel takes to OBS.')
+        + ' Applies to all stations. Switching modes does not start or stop streaming. Safe scene, Presenter and lighting remain active.';
+      mode.setAttribute('aria-label', mode.textContent + '. ' + mode.title);
     }
     var s = data.service || {}, where = document.getElementById('stb-where'), now = document.getElementById('stb-now');
     if (where && now) {
@@ -152,7 +161,10 @@
 
   function poll() {
     if (!token) return say('This page is not paired. Open it from the address the spine prints.');
+    if (changing) return;
+    var revision = modeRevision;
     ask('GET', '/api/station').then(function (a) {
+      if (revision !== modeRevision) return;
       if (a.status === 401) return say('The pairing token was refused. Open the address the spine prints.');
       if (a.status !== 200) return say(a.data.error || '');
       say(''); apply(a.data);

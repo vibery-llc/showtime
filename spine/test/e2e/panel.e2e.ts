@@ -6,9 +6,9 @@
  * What it proves:
  * - Program, Preview, every scene and every camera show a picture from OBS.
  * - The sample service, typed into the transcript, brings suggested takes.
- * - In rehearsal a take is only written in the log, and OBS is sent nothing.
- * - In Live, a click on a camera cuts to it, and a click on a scene puts it on Preview.
- * - Live and Next part each take two presses: the first press says what the second will do.
+ * - In Practice a take is only written in the log, and OBS is sent nothing.
+ * - With OBS control, a click on a camera cuts to it, and a click on a scene puts it on Preview.
+ * - Next part takes two presses: the first press says what the second will do.
  *
  * Screenshots land in test-results/proof/: panel-1440 and panel-1440-suggestions.
  */
@@ -52,10 +52,10 @@ function said(child: ChildProcess, pattern: RegExp): Promise<RegExpMatchArray> {
   });
 }
 
-async function start() {
+async function start(studio = true) {
   folder = mkdtempSync(join(tmpdir(), "kit-panel-"));
   mkdirSync(join(folder, "media"));
-  const obs = spawn("python3", ["tools/fake_obs.py", "--password", PASSWORD, "--studio", "--pictures", "--cameras", "Worship cams=Wide,Keys,Desk", "--cameras", "Worship=Worship cams", "--exit-with-stdin"], { cwd: ROOT });
+  const obs = spawn("python3", ["tools/fake_obs.py", "--password", PASSWORD, ...(studio ? ["--studio"] : []), "--pictures", "--cameras", "Worship cams=Wide,Keys,Desk", "--cameras", "Worship=Worship cams", "--exit-with-stdin"], { cwd: ROOT });
   children.push(obs);
   const port = Number((await said(obs, /listening on 127\.0\.0\.1:(\d+)/))[1]);
   writeFileSync(join(folder, "connection.js"), `window.KIT_CONNECTION = ${JSON.stringify({ port, password: PASSWORD })};\n`);
@@ -94,6 +94,70 @@ test.afterEach(async () => {
   if (folder) rmSync(folder, { recursive: true, force: true });
 });
 
+test("scene clicks control OBS immediately and Practice logs without switching the stream", async ({ page }) => {
+  const address = await start();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(address);
+  await expect(page.locator("#scenes .thumb img").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#cameras .thumb img")).toHaveCount(3, { timeout: 10_000 });
+  const mode = page.locator("#mode");
+  const preview = page.locator("#pv .name");
+  const closing = page.locator("#scenes .thumb", { hasText: "Closing" });
+  const program = await page.locator("#pg .name").innerText();
+  await closing.click();
+  await page.screenshot({ path: PROOF + "/scene-click.png" });
+  await expect(preview).toHaveText("Closing");
+  await expect(page.locator("#pg .name")).toHaveText(program);
+  await expect(mode).toHaveText("OBS control");
+  await expect(page.locator("#scenenote")).toContainText("Preview");
+  await expect(page.locator("#stb-stream")).toHaveText("NOT STREAMING");
+  await page.screenshot({ path: PROOF + "/scene-preview.png" });
+  await mode.click();
+  await expect(mode).toHaveText("Practice");
+  await expect(page.locator("#scenenote")).toContainText("log only");
+  await expect(page.locator("#camnote")).toContainText("log only");
+  await page.locator("#scenes .thumb", { hasText: "Host" }).click();
+  await expect(page.locator("#log")).toContainText("Practice · Scene: Host");
+  await expect(preview).toHaveText("Closing");
+  await page.screenshot({ path: PROOF + "/scene-practice.png" });
+  await page.locator("#next").click();
+  await expect(page.locator("#next")).toHaveText("Press again: start with Welcome");
+  await mode.click();
+  await expect(mode).toHaveText("OBS control");
+  // A practice confirmation cannot turn into a real take.
+  await expect(page.locator("#next")).not.toHaveAttribute("data-armed", "true", { timeout: 1000 });
+  await page.locator("#scenes .thumb", { hasText: "Host" }).click();
+  await expect(preview).toHaveText("Host");
+  await expect(page.locator("#stb-stream")).toHaveText("NOT STREAMING");
+  await page.screenshot({ path: PROOF + "/scene-control.png" });
+});
+
+test("without Studio Mode a scene goes directly to Program", async ({ page }) => {
+  await page.goto(await start(false));
+  await expect(page.locator("#scenenote")).toContainText("Program");
+  await page.locator("#scenes .thumb", { hasText: "Closing" }).click();
+  await expect(page.locator("#pg .name")).toHaveText("Closing");
+  await expect(page.locator("#take")).toBeDisabled();
+});
+
+test("sample transcript cannot execute a spoken command", async ({ page }) => {
+  const address = await start();
+  const [target, token] = address.split("#");
+  await page.request.post(new URL("/api/station", target).href, {
+    headers: { "X-Kit-Token": token }, data: { command: "mode", mode: "live" },
+  });
+  const takes: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/camera")) takes.push(request.url());
+  });
+  await page.goto(address);
+  await expect(page.locator("#cameras .thumb")).toHaveCount(3);
+  await page.evaluate(() => { (window as any).Takes.SAMPLE = ["showtime camera Keys"]; });
+  await page.locator("#sample").click();
+  await expect(page.locator("#sample")).toHaveText("Play a sample service");
+  expect(takes).toEqual([]);
+});
+
 test("the panel shows real pictures, suggests takes from the transcript, and takes them", async ({ page }) => {
   const address = await start();
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -103,18 +167,19 @@ test("the panel shows real pictures, suggests takes from the transcript, and tak
   await expect(page.locator("#scenes .thumb img").first()).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#cameras .thumb")).toHaveCount(3, { timeout: 10_000 });
   await expect(page.locator("#cameras .thumb img")).toHaveCount(3, { timeout: 10_000 });
+  await expect(page.locator("#mode")).toHaveText("OBS control");
+  await page.locator("#mode").click();
+  await expect(page.locator("#mode")).toHaveText("Practice");
   await page.locator("#next").click();
   await expect(page.locator("#next")).toHaveText("Press again: start with Welcome");
   await page.locator("#next").click();   // rehearsal: written in the log only
-  await expect(page.locator("#log")).toContainText("Would take Next part (rehearsal)");
+  await expect(page.locator("#log")).toContainText("Practice · Next part · log only");
   await expect(page.locator("#now")).toHaveText("Not started");
   await page.screenshot({ path: `${PROOF}/panel-1440.png` });
 
-  // Live: start the run, so there is a now and a next, then play the sample.
+  // OBS control: start the run, so there is a now and a next, then play the sample.
   await page.locator("#mode").click();
-  await expect(page.locator("#mode")).toHaveText("Press again to go LIVE");
-  await page.locator("#mode").click();
-  await expect(page.locator("#mode")).toHaveText("LIVE");
+  await expect(page.locator("#mode")).toHaveText("OBS control");
   await page.locator("#next").dblclick();
   await expect(page.locator("#now")).toHaveText("Welcome", { timeout: 5_000 });
   await page.locator("#sample").click();

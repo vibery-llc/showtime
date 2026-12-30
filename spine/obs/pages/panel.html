@@ -10,8 +10,7 @@
      - Suggested takes (takes.js): from what is said, the run sheet and the cameras. One tap or Enter
        takes the top one; Esc lets it go. "showtime next", "showtime camera keys" and the like are
        spoken commands.
-     - Rehearsal mode is on when the page opens: a take is only written in the log, nothing goes to
-       OBS. Switch it to Live to act.
+     - OBS control is shared across stations. Practice logs panel takes only.
 
      This page is a spike. It is not the product's Service Panel, and its code is meant to be thrown away. -->
 <html lang="en">
@@ -41,7 +40,6 @@
   .lamp { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--ink-muted); margin-right: 6px; vertical-align: middle; }
   .lamp.ok { background: var(--ok); } .lamp.warn { background: var(--warn); } .lamp.fault, .lamp.down { background: var(--fault); }
   #mode { border-radius: 999px; }
-  #mode.live { background: var(--live); border-color: var(--live); }
   main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); gap: 16px; padding: 16px; }
   @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
   h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
@@ -137,11 +135,11 @@
       <button id="next" type="button" title="Press twice: the first press says what will happen">Next part ▸</button>
     </section>
     <section class="card">
-      <h2>Scenes <span class="muted">· click to put up</span></h2>
+      <h2>Scenes <span class="muted" id="scenenote">· checking mode</span></h2>
       <div id="scenes" class="strip"></div>
     </section>
     <section class="card">
-      <h2>Cameras <span class="muted" id="camnote">· click to cut</span></h2>
+      <h2>Cameras <span class="muted" id="camnote">· checking mode</span></h2>
       <div id="cameras" class="strip"></div>
     </section>
   </div>
@@ -179,14 +177,14 @@
   var $ = function (id) { return document.getElementById(id); };
   var token = location.hash.slice(1);
   try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
-  var live = false;            // false: rehearsal, takes are only logged. Every station shares it (topbar.js).
+  var live = null;   // Wait for the shared station mode before allowing a take.
   var rd = null, obs = null, health = null, keys = [], frames = {}, suggestions = [], calls = [], callProblems = [];
   var native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.showtime;   // the SHOWTIME app's window
   var model = { name: null, down: false, retryAt: 0 }, recent = [];
 
   function ask(method, path, body) {
     var headers = { 'X-Kit-Token': token, 'X-Kit-Source': 'panel' };
-    if (live && method === 'POST') headers['X-Showtime-Mode'] = 'live';   // the spine refuses it if a station went to Rehearsal
+    if (live && method === 'POST') headers['X-Showtime-Mode'] = 'live';   // the spine refuses it if a station switched to Practice
     if (body) headers['Content-Type'] = 'application/json';
     return fetch(path, { method: method, cache: 'no-store', headers: headers, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, data: d }; }); });
@@ -285,15 +283,16 @@
     var state = health ? health.state : 'ok', problems = health ? health.problems : [];
     h.innerHTML = '';
     var lamp = document.createElement('span'); lamp.className = 'lamp ' + state; h.appendChild(lamp);
-    h.appendChild(document.createTextNode(problems.length ? problems[0] + (problems.length > 1 ? ' (+' + (problems.length - 1) + ')' : '') : 'All good · ' + obs.live + ' on air'));
+    h.appendChild(document.createTextNode(problems.length ? problems[0] + (problems.length > 1 ? ' (+' + (problems.length - 1) + ')' : '') : 'All good · ' + obs.live + ' on Program'));
     h.title = problems.join('\n');
   }
   function drawMonitors() {
     var studio = obs && obs.studio;
     $('monitors').className = 'monitors' + (studio ? '' : ' single');
     $('pv').hidden = !studio;
-    $('take').disabled = !studio;
-    $('take').title = studio ? 'Send Preview to Program' : 'Studio Mode is off in OBS, so a scene goes straight to Program';
+    $('take').disabled = !studio || live === null;
+    $('take').textContent = live === false ? 'Log take' : 'TAKE';
+    $('take').title = live === false ? 'Practice · log only' : studio ? 'Send Preview to Program' : 'Studio Mode is off in OBS, so a scene goes straight to Program';
     picture($('pg'), obs && frames['big:' + obs.live], obs && obs.live);
     $('pg').querySelector('.name').textContent = (obs && obs.live) || '';
     if (studio) { picture($('pv'), frames['big:' + obs.preview], obs.preview); $('pv').querySelector('.name').textContent = obs.preview || ''; }
@@ -323,6 +322,9 @@
     Object.keys(have).forEach(function (n) { have[n].remove(); });
   }
   function drawScenes() {
+    $('scenenote').textContent = live === null ? '· checking mode' : !live ? '· Practice · log only'
+      : !obs || !obs.connected ? '· OBS unavailable'
+      : obs.studio ? '· click for Preview · TAKE sends to Program' : '· click to send directly to Program';
     var sug = suggestedTargets('scene');
     drawStrip($('scenes'), sceneNames(), 'small', function (b, name) {
       b.classList.toggle('on-program', !!obs && obs.live === name);
@@ -332,7 +334,8 @@
   }
   function drawCameras() {
     var follow = health && health.follow, sug = suggestedTargets('camera');
-    $('camnote').textContent = follow ? '· ' + follow.scene + (follow.on ? ' · following is on, a cut switches it off' : ' · click to cut') : '· no mixer, so no cameras';
+    $('camnote').textContent = live === null ? '· checking mode' : !live ? '· Practice · log only'
+      : follow ? '· ' + follow.scene + (follow.on ? ' · following is on, a cut switches it off' : ' · click to cut') : '· no mixer, so no cameras';
     drawStrip($('cameras'), cameraNames(), 'small', function (b, name) {
       var cam = follow.cameras.filter(function (c) { return c.name === name; })[0] || {};
       b.classList.toggle('on-program', follow.showing === name);
@@ -391,7 +394,8 @@
       if (s.source === 'model') { var tag = document.createElement('span'); tag.className = 'src'; tag.textContent = 'MODEL'; li.querySelector('.what').prepend(tag); }
       li.querySelector('.why').textContent = s.why;
       li.querySelector('.heard').textContent = s.heard ? '“' + s.heard + '”' : '';
-      li.querySelector('.go').textContent = (live ? 'Take' : 'Take (rehearsal)') + (i === 0 ? '  ⏎' : '');
+      li.querySelector('.go').textContent = (live ? 'Take' : 'Log only') + (i === 0 ? '  ⏎' : '');
+      li.querySelector('.go').disabled = live === null;
       li.querySelector('.go').addEventListener('click', function () { accept(s); });
       li.querySelector('.no').addEventListener('click', function () { dismiss(s); });
       ul.appendChild(li);
@@ -405,7 +409,8 @@
   // ---- doing ----
   function act(s, suggested) {
     var label = (suggested ? 'Suggested take: ' : '') + s.label;
-    if (!live) { log('Would take ' + label + ' (rehearsal)', 'would'); flash(s); return; }
+    if (live === null) { log('Waiting for station mode. Try again.', 'err'); return; }
+    if (!live) { log('Practice · ' + label + ' · log only', 'would'); flash(s); return; }
     var c = rd && rd.current, call, from = s.from !== undefined ? s.from : (c ? c.itemId : null);
     if (s.action === 'rundown.next' || s.action === 'rundown.jump') {
       // A suggestion made for another moment of the service is stale: refuse it rather than move the wrong part.
@@ -436,14 +441,14 @@
 
   // ---- transcript ----
   var interimEl = null;
-  function heard(text, final) {
+  function heard(text, final, sample) {
     var box = $('transcript');
     if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains('muted')) box.innerHTML = '';
     if (!interimEl) { interimEl = document.createElement('p'); box.appendChild(interimEl); }
     interimEl.textContent = text;
     interimEl.className = final ? '' : 'interim';
     if (final) {
-      var cmd = Takes.command(text, context());
+      var cmd = !sample && Takes.command(text, context());
       if (cmd) { interimEl.className = 'cmd'; obey(cmd); }
       else { offer(Takes.suggest(text, context())); askModel(text); tellPresenter(text); }
       interimEl = null;
@@ -523,7 +528,7 @@
       if (!line) { line = lines.shift(); at = 0; if (!line) { playing = null; $('sample').textContent = 'Play a sample service'; return; } }
       at = Math.min(line.length, at + 6 + Math.floor(Math.random() * 6));
       var done = at >= line.length;
-      heard(line.slice(0, at), done);
+      heard(line.slice(0, at), done, true);
       if (done) line = null;
       playing = setTimeout(step, done ? 2600 : 90);
     })();
@@ -564,20 +569,26 @@
   });
 
   // ---- controls ----
-  // Rehearsal or Live is the same for every station: the top bar switches it, and says when it changed.
-  window.addEventListener('showtime:station', function (e) {
-    var now = e.detail.mode === 'live';
+  // OBS control and Practice are shared across stations.
+  function syncMode(view) {
+    if (!view || !['live', 'rehearsal'].includes(view.mode)) return;
+    var now = view.mode === 'live';
     if (now === live) return;
+    if (disarmNext) disarmNext();
+    nextArmed = null;
     live = now;
-    log(live ? 'Live: takes now go to OBS' : 'Rehearsal: takes are only logged');
+    log(live ? 'OBS control · takes go to OBS' : 'Practice · log only');
+    drawMonitors();
     drawSuggestions();
-  });
+  }
+  window.addEventListener('showtime:station', function (e) { syncMode(e.detail); });
+  syncMode(window.ShowtimeBar.view());
   $('take').addEventListener('click', function () { act({ action: 'take', label: 'Take' }); });
   // Next service item takes two presses: the first says what the second will do. It moves every
   // station, since Presenter follows the service order too.
   // The second press moves from the part shown when it was armed, or is refused as stale.
   var nextArmed = null;
-  window.ShowtimeBar.twoPress($('next'), function () {
+  var disarmNext = window.ShowtimeBar.twoPress($('next'), function () {
     var n = rd && rd.next, c = rd && rd.current;
     if (!n && !c) return null;
     nextArmed = { from: c ? c.itemId : null, target: n ? n.itemId : null };

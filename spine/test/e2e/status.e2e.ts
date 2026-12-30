@@ -8,7 +8,7 @@
  * - Every station page carries the same top bar, with its own station marked.
  * - Status lists a stream nobody has watched as needing a person, and "I watched it" clears it.
  * - The before-going-live list is ticked by hand and kept when the page is opened again.
- * - Going Live takes two presses, and the Cameras station then acts Live too.
+ * - Switching to Practice leaves the stream running. The shared mode follows station changes.
  * - Next service item on Cameras moves the top bar on every station, and Presenter opens the item
  *   that goes with it, without putting anything on the screens, and starts on it when opened again
  *   even with an earlier item still on screen.
@@ -115,14 +115,16 @@ test("Status asks only for what needs a person, and the top bar ties the station
   await page.reload();
   await expect(page.getByLabel("Recording is on")).toBeChecked({ timeout: 10_000 });
 
-  // Live takes two presses, and the Cameras station acts Live too.
+  // Practice is separate from the stream and shared with Cameras.
+  await expect(page.locator("#mode")).toHaveText("OBS control");
   await page.locator("#mode").click();
-  await expect(page.locator("#mode")).toHaveText("Press again to go LIVE");
-  await page.locator("#mode").click();
-  await expect(page.locator("#mode")).toHaveText("LIVE");
+  await expect(page.locator("#mode")).toHaveText("Practice");
+  await expect(page.locator("#stb-stream")).toHaveText("ON AIR");
   await page.locator("#showtime-bar nav a", { hasText: "Cameras" }).click();
   await expect(page).toHaveURL(/panel\.html#/);
-  await expect(page.locator("#mode")).toHaveText("LIVE", { timeout: 10_000 });
+  await expect(page.locator("#mode")).toHaveText("Practice", { timeout: 10_000 });
+  await page.locator("#mode").click();
+  await expect(page.locator("#mode")).toHaveText("OBS control");
 
   // Next service item, two presses: the top bar on every station moves on.
   await page.locator("#next").click();
@@ -176,7 +178,7 @@ test("Status asks only for what needs a person, and the top bar ties the station
   // Tracks' own "Presenter listens" line keeps to itself and leaves the bar's mode button alone.
   await expect(page.locator("#followmode")).toHaveText("No, following is off");
   await page.waitForTimeout(2500);
-  await expect(page.locator("#mode")).toHaveText("LIVE");
+  await expect(page.locator("#mode")).toHaveText("OBS control");
   await page.locator("#showtime-bar nav a", { hasText: "Levels" }).click();
   await expect(page.locator('#showtime-bar nav a[aria-current="page"]')).toHaveText("Levels");
 
