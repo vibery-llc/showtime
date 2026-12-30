@@ -3,18 +3,13 @@
      "Needs a person" lists what is wrong and what to do; everything that is fine is one quiet line each.
      The before-going-live list is ticked by hand and belongs to one day. All of it comes from
      GET /api/station (tools/station.py), which the shared top bar (topbar.js) reads too. -->
-<html lang="en">
+<html lang="en" class="showtime-status">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SHOWTIME · Status</title>
+<link rel="stylesheet" href="status.css">
 <style>
-  :root {
-    --ground: #0f1620; --surface: #172230; --hairline: #3a4f69; --control-border: #7f93ad;
-    --ink: #f6efe0; --ink-muted: #a9b4c2; --ok: #6cb6f5; --warn: #f5b83d; --fault: #ff8a5c;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    color-scheme: dark;
-  }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/22px var(--sans); }
@@ -34,10 +29,6 @@
   .clear { border-radius: 16px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px; color: var(--ink-muted); display: flex; gap: 10px; align-items: center; }
   button { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--control-border); background: transparent; color: var(--ink); font: 15px var(--sans); display: flex; align-items: center; gap: 8px; cursor: pointer; }
   button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  .rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .rows li { display: flex; justify-content: space-between; gap: 8px; min-height: 44px; align-items: center; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--surface); }
-  .rows li span:last-child { color: var(--ok); text-align: right; overflow-wrap: anywhere; }
-  @media (max-width: 640px) { .rows { grid-template-columns: 1fr; } }
   .card { border-radius: 16px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
   .card h2 { margin-bottom: 4px; }
   .card label { display: flex; gap: 10px; align-items: center; min-height: 40px; cursor: pointer; }

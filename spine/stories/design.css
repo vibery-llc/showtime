@@ -1,0 +1,70 @@
+.lab {
+  --step: 4px;
+  --gap: calc(4 * var(--step));
+  --radius: 12px;
+  --cue: 2rem;
+  box-sizing: border-box;
+  background: var(--ground);
+  color: var(--ink);
+  font: 1rem/1.5 var(--sans);
+  padding: clamp(16px, 5vw, 64px);
+  overflow-wrap: anywhere;
+}
+.lab header, .lab footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.lab header strong { font-size: 1.375rem; }
+.lab header span, .lab footer span { color: var(--ink-muted); font-size: .875rem; }
+.lab h2 { font-size: 1rem; margin: 0; color: var(--ink-muted); }
+.lab p { margin: 0; }
+.lab .cue-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--gap);
+  margin-block: 24px;
+}
+.lab .cue-pair > div {
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+.lab .cue-pair h2 { display: flex; align-items: center; gap: 8px; }
+.lab .cue-pair h2::before {
+  content: ''; width: 12px; height: 8px;
+  border: 2px solid currentColor; border-radius: 2px;
+}
+.lab .cue-pair > div + div h2 { color: var(--ok); }
+.lab .cue-pair > div + div h2::before {
+  width: 7px; height: 7px; border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.lab .cue-pair p { margin-top: 32px; font: 600 var(--cue)/1.2 var(--sans); }
+.lab button {
+  min-height: 48px; padding: 0 24px; font: 600 1rem var(--sans); cursor: pointer;
+  background: transparent; color: var(--ink); border: 1px solid var(--control-border); border-radius: 10px;
+}
+.lab button:last-child { background: var(--ok); border-color: var(--ok); color: var(--ground); }
+.lab button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.lab button:enabled:hover { filter: brightness(1.15); }
+.lab button:disabled { opacity: .5; cursor: default; }
+.lab.large { --cue: 2.5rem; }
+.lab .palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: var(--gap);
+  margin-block: 20px 32px;
+}
+.lab .palette div {
+  border-top: 40px solid var(--sample);
+  padding: 8px 0;
+  box-shadow: 0 -1px var(--hairline);
+}
+.lab code { display: block; font-size: .875rem; color: var(--ink-muted); }
+.lab .type-sample { font-size: var(--cue); font-weight: 600; }
+.lab .ruler { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 12px; }
+.lab .ruler code { border-left: solid var(--ok); padding-left: 8px; }
