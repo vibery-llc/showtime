@@ -29,6 +29,18 @@ python3 spine/tools/live_loudness.py "Your Audio Device" --minutes 10 --target -
 
 It reports integrated, short-term and momentary loudness, true peak and loudness range. Targets are configurable references, not platform guarantees; the optional `--log` records numerical measurements locally. No gain changes, console/OBS control, automatic stream routing or audio recording. This CLI is a foundation for a future Mixer/Status display; the control surface does not yet include it.
 
+## Design system
+
+Use Storybook to try the [operator components](spine/stories/README.md) without starting the spine, OBS, or the Mac app. With Node 22.12+ and npm, run these commands from the repository root.
+
+```sh
+cd spine
+npm ci
+npm run storybook
+```
+
+Open [Storybook](http://127.0.0.1:6006/) and select **Presenter → Cues → Ready**. Change the cue text or size in Controls and advance with Next. Storybook is for development only. The stations still run without Node.
+
 ## Running the tests
 
 - Spine: `spine/tools/test_all.sh` runs the Python tests and the Playwright browser tests (`cd spine && npm ci` first).
