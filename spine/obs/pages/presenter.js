@@ -67,7 +67,7 @@
     if (!chosen && s.live.itemId) chosen = s.live.itemId;
     if (!chosen && serviceNow && item(serviceNow)) chosen = serviceNow;   // the item the service order is on
     if (!chosen && s.service.items.length) chosen = s.service.items[0].id;
-    drawService(); drawLibrary(); drawItem(); drawRight();
+    drawService(); drawLibrary(); drawItem(); drawRight(); drawHeard();
   }
 
   // Setup actions stay separate from browsing and taking slides.
@@ -98,7 +98,8 @@
     text: 'M2 4h12M2 8h12M2 12h8',
     pictures: 'M2 3h12v10H2zM2 11l4-4 3 3 2-2 3 3M11 5.5h.1',
     video: 'M2 4h8v8H2zM10 7l4-2v6l-4-2',
-    countdown: 'M8 2a6 6 0 1 1 0 12 6 6 0 1 1 0-12M8 5v3l2 1'
+    countdown: 'M8 2a6 6 0 1 1 0 12 6 6 0 1 1 0-12M8 5v3l2 1',
+    bible: 'M3 2.5h8a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.5a2 2 0 0 1 2-2h8M8 4.5v4M6.5 6h3'
   };
   function serviceIcon(type) {
     var ns = 'http://www.w3.org/2000/svg', icon = document.createElementNS(ns, 'svg');
@@ -288,6 +289,10 @@
       else if (slide.video) { pic.textContent = '▶ ' + slide.label + (slide.loop ? ' (loops)' : ''); }
       else if (slide.countdown) { pic.textContent = '⏱ to ' + slide.countdown + (slide.text ? '\n' + slide.text : '') + (slide.then === 'next' ? '\nthen next' : ''); }
       else if (slide.lower) { pic.classList.add('lowertile'); pic.textContent = slide.text; }
+      else if (slide.parallel) {
+        pic.classList.add('parallel');
+        slide.parallel.forEach(function (p) { var col = document.createElement('div'); var b = document.createElement('b'); b.textContent = p.name; col.append(b, document.createTextNode(p.text)); pic.appendChild(col); });
+      }
       else { pic.textContent = theme.uppercase ? slide.text.toUpperCase() : slide.text; }
       var bar = document.createElement('div'); bar.className = 'bar'; bar.style.background = slide.color;
       var label = document.createElement('span'); label.textContent = slide.label + ' '; var num = document.createElement('span'); num.className = 'n'; num.textContent = n + 1; label.appendChild(num);
@@ -610,6 +615,10 @@
   });
 
   // The page asks its own questions: SHOWTIME.app's web view answers window.confirm with Cancel.
+  // Cancel does not submit, so Enter in a dialog's field saves it instead of throwing it away.
+  document.querySelectorAll('dialog button[type=button][value=cancel]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close('cancel'); });
+  });
   function ask(text, yes, then) {
     var box = $('askdialog');
     $('asktext').textContent = text;
@@ -834,6 +843,92 @@
     call('POST', '/api/presenter', asked).then(function (s) { if (s.made) chosen = s.made; show(s); $('textdialog').close(); })
       .catch(function (err) { $('texterror').textContent = err.message; });
   });
+
+  // ---- Bible passages ----
+  function bibleChoices() {
+    var bibles = state.bibles || [], saved = [];
+    try { saved = JSON.parse(localStorage.getItem('presenter:bibles') || '[]'); } catch (e) {}
+    var known = bibles.map(function (b) { return b.id; });
+    saved = saved.filter(function (id) { return known.indexOf(id) >= 0; });
+    if (!saved.length && bibles.length) saved = [bibles[0].id];
+    return saved;
+  }
+  function fillBibles() {
+    var bibles = state.bibles || [], chosenNow = bibleChoices();
+    var first = $('biblefirst'), second = $('biblesecond');
+    first.replaceChildren(); second.replaceChildren(new Option('none', ''));
+    bibles.forEach(function (b) { first.add(new Option(b.name + ' (' + b.abbreviation + ')', b.id)); second.add(new Option(b.name + ' (' + b.abbreviation + ')', b.id)); });
+    first.value = chosenNow[0] || ''; second.value = chosenNow[1] || '';
+    first.disabled = second.disabled = !bibles.length;
+    $('bibleremove').hidden = !bibles.length;
+    $('biblehint').textContent = bibles.length ? 'Write a passage like John 3:16-18 or Psalm 23. Choose a second translation to show the two side by side.'
+                                               : 'There is no Bible on this computer yet. Import one first.';
+  }
+  function openBible(ref) {
+    $('bibleerror').textContent = '';
+    $('bibleref').value = ref || '';
+    fillBibles();
+    $('bibledialog').showModal();
+    $('bibleref').focus();
+  }
+  function addBible(ref, chosenBibles, per) {
+    var asked = { command: 'service.add', type: 'bible', ref: ref, bibles: chosenBibles, perSlide: per || 0 };
+    return call('POST', '/api/presenter', asked).then(function (s) {
+      try { localStorage.setItem('presenter:bibles', JSON.stringify(chosenBibles)); } catch (e) {}
+      if (s.made) chosen = s.made; show(s); return s;
+    });
+  }
+  $('addbible').addEventListener('click', function () { $('addItems').open = false; openBible(''); });
+  pick('bibleimportbutton', 'bibleimport');
+  $('bibleimport').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (f) upload('bible', f).then(function (r) {
+      var list = [$('biblefirst').value, $('biblesecond').value].filter(Boolean);
+      $('bibleerror').textContent = '';
+      if (list.indexOf(r.made) < 0) list = list.length ? [list[0], r.made] : [r.made];
+      try { localStorage.setItem('presenter:bibles', JSON.stringify(list.slice(0, 2))); } catch (err) {}
+      fillBibles();
+    }, function (err) { $('bibleerror').textContent = err.message; }).then(function () { e.target.value = ''; });
+  });
+  $('bibleremove').addEventListener('click', function () {
+    var id = $('biblefirst').value, bible = (state.bibles || []).filter(function (b) { return b.id === id; })[0];
+    if (!bible) return;
+    ask('Remove ' + bible.name + ' from this computer?', 'Remove', function () {
+      call('POST', '/api/presenter', { command: 'bible.remove', id: id }).then(function (s) { show(s); $('bibleerror').textContent = ''; fillBibles(); })
+        .catch(function (err) { $('bibleerror').textContent = err.message; });
+    });
+  });
+  $('bibleform').addEventListener('submit', function (e) {
+    if (e.submitter && e.submitter.value === 'cancel') return;
+    e.preventDefault();
+    var list = [$('biblefirst').value, $('biblesecond').value].filter(function (id, n, all) { return id && all.indexOf(id) === n; });
+    addBible($('bibleref').value, list, parseInt($('bibleper').value, 10) || 0)
+      .then(function () { $('bibledialog').close(); }, function (err) { $('bibleerror').textContent = err.message; });
+  });
+  // Passages named in the transcript are offered here. Adding one puts it in the service; nothing goes on screen.
+  function drawHeard() {
+    var box = $('heard'), list = state.heard || [];
+    box.hidden = !list.length;
+    box.replaceChildren();
+    if (!list.length) return;
+    var what = document.createElement('span'); what.className = 'what'; what.textContent = 'Heard in the service:';
+    box.appendChild(what);
+    list.slice(0, 3).forEach(function (h) {
+      var ref = document.createElement('span'); ref.className = 'ref'; ref.title = '“' + h.heard + '”';
+      var add = document.createElement('button'); add.type = 'button'; add.textContent = 'Add ' + h.ref;
+      add.addEventListener('click', function () {
+        var list = bibleChoices();
+        if (!list.length) { openBible(h.ref); return; }
+        addBible(h.ref, list, 0).catch(function (err) { note(err.message); });
+      });
+      var no = document.createElement('button'); no.type = 'button'; no.textContent = '×'; no.setAttribute('aria-label', 'Not now: ' + h.ref);
+      no.addEventListener('click', function () {
+        call('POST', '/api/presenter', { command: 'heard.dismiss', ref: h.ref }).then(show, function (err) { note(err.message); });
+      });
+      ref.append(add, no);
+      box.appendChild(ref);
+    });
+  }
 
   // ---- countdowns ----
   var countItem = null;

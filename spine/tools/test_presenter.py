@@ -507,9 +507,19 @@ def through_spine(tmp):
         check(response.status == 206 and response.read() == b"NG f" and response.getheader("Content-Range").endswith("/17"),
               "media answers byte ranges, so a video can seek and loop")
         connection.close()
+        import test_bible
+        status, answer = spine.ask("POST", "/api/presenter/import?kind=bible&name=teb.xml", raw=test_bible.ZEFANIA.encode())
+        check(status == 200 and answer["bibles"][0]["abbreviation"] == "TEB", "a Bible is imported through the spine")
+        status, answer = spine.ask("POST", "/api/presenter/heard", {"text": "my private words, then John three sixteen"})
+        check(status == 200 and answer["passages"] == ["John 3:16"], "a transcript line is read for passages through the spine")
+        check(spine.ask("POST", "/api/presenter/heard", {"text": "John 3:16"}, token=False)[0] == 401, "and that needs the pairing token")
+        check(spine.ask("POST", "/api/presenter/heard", {"text": 5})[0] == 400, "a line that is not text is refused")
+        check(spine.ask("GET", "/api/presenter")[1]["heard"][0]["ref"] == "John 3:16", "the operator's page sees the passage heard")
         for page in ("presenter.html", "presenter.js", "presenter-output.html"):
             check(spine.ask("GET", f"/obs/pages/{page}", token=False)[0] == 200, f"the spine serves {page}")
         journal = [json.loads(line) for line in spine.inner.journal.read_text(encoding="utf-8").splitlines()]
+        kept = [f for f in Path(spine.inner.folder).rglob("*") if f.is_file() and b"private words" in f.read_bytes()]
+        check(kept == [] and "three sixteen" not in json.dumps(journal), f"a transcript line is written to no file, the journal included: {kept}")
         actions = [entry["action"] for entry in journal]
         check("presenter.change" in actions and "presenter.import" in actions, "presenter actions are written to the journal")
         check(all(entry["asked"] == {"bytes": len(SONGSELECT.encode("utf-8"))} or entry["action"] != "presenter.import" or "bytes" in entry["asked"]
@@ -994,6 +1004,118 @@ def bracketed_words(tmp):
 
     plain = made.songs[made.import_song("p.txt", b"Title: T\n\n[Verse 1]\nSing [Selah] now\n\\[Selah]\nTwo\n")]
     check([s["text"] for s in plain["sections"]] == ["Sing [Selah] now\n[Selah]\nTwo"], "plain text keeps bracketed words too")
+
+
+def bibles(tmp):
+    import test_bible
+    made = P.Presenter(Path(tmp) / "bibles", None)
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": []}), "Choose one Bible"),
+          "a passage needs a Bible on this computer")
+    teb = made.import_bible("teb.xml", test_bible.ZEFANIA.encode())
+    otb = made.import_bible("otb.xml", test_bible.OSIS_DOC.encode())
+    state = made.state()
+    check([b["abbreviation"] for b in state["bibles"]] == ["TEB", "OTB"], "imported Bibles are listed by name and abbreviation")
+    check(refused(lambda: made.import_bible("x.txt", b"words"), "Zefania"), "a file that is not a Bible is refused with the formats it can be")
+    one = made.change({"command": "service.add", "type": "bible", "ref": "jn 3:16-17", "bibles": [teb]})["made"]
+    item = made._item(one)
+    slides = made._slides(item)
+    check(item["title"] == "John 3:16-17" and len(slides) == 1 and slides[0]["text"] == "16 For God so loved the world. 17 Not to judge, but to save.",
+          "a passage in one translation shows two verses on a slide, with their numbers")
+    check(slides[0]["footer"] == "John 3:16-17 · TEB" and "parallel" not in slides[0], "its footer names the passage and the translation")
+    two = made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-17", "bibles": [teb, otb]})["made"]
+    slides = made._slides(made._item(two))
+    check([s["label"] for s in slides] == ["John 3:16", "John 3:17"], "two translations show one verse a slide")
+    check(slides[0]["parallel"] == [{"name": "TEB", "text": "16 For God so loved the world."}, {"name": "OTB", "text": "16 God loved the world."}],
+          "each slide carries both translations side by side")
+    made.change({"command": "take", "itemId": two, "slide": 0})
+    shown = made.snapshot()["slide"]
+    check(shown["parallel"][1]["name"] == "OTB" and shown["footer"] == "John 3:16-17 · TEB / OTB", "the screens get both translations and the footer")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Romans 8:28", "bibles": [teb]}), "not in Test English Bible"),
+          "a passage the translation lacks is refused, naming the translation")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": [teb, teb]}), "Choose one Bible"),
+          "the same translation twice is refused")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Hezekiah 1:1", "bibles": [teb]}), "not a passage"),
+          "a passage SHOWTIME cannot read is refused")
+    psalm = made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb], "perSlide": 1})["made"]
+    check(len(made._slides(made._item(psalm))) == 2, "a whole chapter is every verse, and verses per slide can be chosen")
+
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-40", "bibles": [teb]}), "ends at verse 17"),
+          "a passage that runs past its chapter is refused, naming the last verse")
+    check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb, otb]}), "not in Other Test Bible"),
+          "a passage the second translation lacks is refused, naming it")
+    gap = made.import_bible("gap.json", json.dumps({"name": "Gap", "abbreviation": "GAP", "books": {"John": {"3": {"17": "Seventeen.", "18": "Eighteen."}}}}).encode())
+    uneven = made.change({"command": "service.add", "type": "bible", "ref": "John 3:16-18", "bibles": [gap, teb]})["made"]
+    check([(s["label"], s["text"], [p["name"] for p in s.get("parallel", [])]) for s in made._slides(made._item(uneven))]
+          == [("John 3:16", "16 For God so loved the world.", ["TEB"]), ("John 3:17", "17 Seventeen.", ["GAP", "TEB"]), ("John 3:18", "18 Eighteen.", ["GAP"])],
+          "a verse only one translation has is shown alone, under its name")
+    both = made.import_bible("both.json", json.dumps({"name": "Gap", "abbreviation": "GAP", "books": {"John": {"3": {"17-18": "Joined."}}}}).encode())
+    check(made.bibles[-1]["abbreviation"] == "GAP2", "a second Bible with the same abbreviation gets a number")
+    joined = made._item(made.change({"command": "service.add", "type": "bible", "ref": "John 3:18", "bibles": [both]})["made"])
+    check([(s["label"], s["text"]) for s in made._slides(joined)] == [("John 3:17-18", "17-18 Joined.")], "joined verses are shown and numbered together")
+    paired = made._item(made.change({"command": "service.add", "type": "bible", "ref": "John 3:17-18", "bibles": [both, gap]})["made"])
+    check([(s["label"], s["parallel"]) for s in made._slides(paired)] == [
+        ("John 3:17-18", [{"name": "GAP2", "text": "17-18 Joined."}, {"name": "GAP", "text": "17 Seventeen. 18 Eighteen."}])],
+        "parallel slides align a joined range with the other translation's separate verses")
+    for single in ("John 3:17", "John 3:18"):
+        partial = made._slides(dict(paired, ref=single))
+        check(partial == made._slides(paired) and partial[0]["footer"] == "John 3:17-18 · GAP2 / GAP",
+              f"the full joined range appears in both columns and the footer for {single}")
+    check(made._slides(joined)[0]["footer"] == "John 3:17-18 · GAP2", "a joined verse expands the single edition footer too")
+    bridge = made.import_bible("bridge.json", json.dumps({"name": "Bridge", "abbreviation": "BR",
+                              "books": {"John": {"3": {"16-17": "Earlier."}}}}).encode())
+    try:
+        chained = made.change({"command": "service.add", "type": "bible", "ref": "John 3:18", "bibles": [bridge, both]})["made"]
+    except P.PresenterError:
+        check(False, "a joined range brings in a second overlapping range before translation validation")
+    else:
+        slide = made._slides(made._item(chained))[0]
+        check(slide["footer"] == "John 3:16-18 · BR / GAP2" and len(slide["parallel"]) == 2,
+              "a joined range brings in a second overlapping range before translation validation")
+        made.change({"command": "service.remove", "id": chained})
+    made.change({"command": "bible.remove", "id": bridge})
+    made.change({"command": "service.remove", "id": paired["id"]})
+    made.change({"command": "service.remove", "id": joined["id"]})
+    made.change({"command": "bible.remove", "id": both})
+    for odd in ([[teb]], [{}], [None], "x"):
+        check(refused(lambda: made.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": odd}), "Choose one Bible"), f"Bibles sent as {odd} are refused")
+    check(refused(lambda: made.change({"command": "bible.remove", "id": gap}), "in the service"), "a Bible the service uses is not removed")
+    made.change({"command": "service.remove", "id": uneven})
+    made.change({"command": "bible.remove", "id": gap})
+    check([b["id"] for b in made.state()["bibles"]] == [teb, otb] and not (made.folder / "bibles" / f"{gap}.json").exists(), "a Bible can be removed, its file too")
+    check(refused(lambda: made.change({"command": "bible.remove", "id": gap}), "no longer"), "removing it twice says so")
+
+    rev = made.rev
+    check(made.hear("John 45:16") == [] and made.hear("Romans 8:28") == [] and made.rev == rev, "a passage none of the Bibles here has is not offered")
+    check(made.hear("and the band played on") == [] and made.rev == rev, "a line with no passage changes nothing")
+    check(made.hear("turn with me to John chapter three verse sixteen") == ["John 3:16"], "a passage in a transcript line is heard")
+    check(made.hear("and now Psalm 23") == [], "a passage already in the service is not offered")
+    made.change({"command": "service.remove", "id": psalm})
+    made.hear("Psalm twenty three")
+    made.hear("John 3:16 again")
+    heard = made.state()["heard"]
+    check([h["ref"] for h in heard] == ["John 3:16", "Psalm 23"], "heard passages are listed newest first, each once")
+    check(made.snapshot()["slide"]["parallel"][0]["text"].startswith("16 For God"), "hearing a passage never changes what is on screen")
+    made.change({"command": "heard.dismiss", "ref": "John 3:16"})
+    check([h["ref"] for h in made.state()["heard"]] == ["Psalm 23"], "an offer turned down is gone from every page")
+    psalm = made.change({"command": "service.add", "type": "bible", "ref": "Psalm 23", "bibles": [teb]})["made"]
+    check(made.state()["heard"] == [], "an offer that was added is no longer offered")
+    made.change({"command": "service.remove", "id": psalm})
+    made.hear("Psalm twenty three")
+    fresh = P.Presenter(Path(tmp) / "fresh", None)
+    fresh.hear("Psalm twenty three")
+    fresh.change({"command": "service.new", "title": "Next"})
+    check(fresh.state()["heard"] == [], "a new service starts with no offers")
+    again = P.Presenter(Path(tmp) / "bibles", None)
+    check([b["id"] for b in again.state()["bibles"]] == [teb, otb] and len(again._slides(again._item(two))) == 2,
+          "Bibles and passages are still there after a restart")
+    listed = (again.folder / "bibles.json").read_text()
+    (again.folder / "bibles.json").write_text("{damaged")
+    check({b["abbreviation"] for b in P.Presenter(Path(tmp) / "bibles", None).state()["bibles"]} == {"TEB", "OTB"}, "a damaged list of Bibles is made again from their files")
+    (again.folder / "bibles.json").write_text(listed)
+    (again.folder / "bibles" / f"{teb}.json").write_text("{damaged")
+    damaged = P.Presenter(Path(tmp) / "bibles", None)
+    check(damaged.state()["service"]["items"] and damaged._slides(damaged._item(one)) == [], "a damaged Bible file leaves the rest of the Presenter working")
+    check(refused(lambda: damaged.change({"command": "service.add", "type": "bible", "ref": "John 3:16", "bibles": [teb]}), "Import it again"), "and adding from it says what to do")
 
 
 def midi_ports():
@@ -1608,6 +1730,9 @@ def main():
         bracketed_words(tmp)
         format_rules(tmp)
         editor_round_trip(tmp)
+
+
+        bibles(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         slide_cues(tmp)
     with tempfile.TemporaryDirectory() as tmp:

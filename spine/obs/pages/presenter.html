@@ -107,6 +107,13 @@
   .tile .pic { aspect-ratio: 16 / 9; display: grid; align-content: center; text-align: center; padding: 8px; background: #000; color: #fff;
                white-space: pre-wrap; font-size: 12px; line-height: 1.25; overflow: hidden; position: relative }
   .tile .pic img, .tile .pic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain }
+  .tile .pic.parallel { grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; font-size: 10px }
+  .tile .pic.parallel b { display: block; font-size: 9px; letter-spacing: .06em; opacity: .7 }
+  #heard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 8px; border: 1px solid #6b5a2e; border-radius: 8px; background: #221d12 }
+  #heard[hidden] { display: none }
+  #heard .what { color: #e9d9a8; font-size: 13px; margin-right: 4px }
+  #heard .ref { display: inline-flex; align-items: center; gap: 4px }
+  #heard .ref i { color: var(--soft); font-size: 12px }
   .tile .pic.lowertile { align-content: end; text-align: left; padding: 8px 10px 12px; border-left: 4px solid #f6d36b }
   .tile .bar { display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600 }
   .tile .bar .cue { font-weight: 400; opacity: .9 }
@@ -155,6 +162,7 @@
   #songpreview .mini .bar { padding: 1px 6px; font-weight: 600 }
   #songpreview .problem { color: #f9a35b }
   @media (max-width: 900px) { .reflow { grid-template-columns: 1fr } }
+  @media (max-width: 560px) { #bibledialog .three { grid-template-columns: 1fr } }
   .chiprow { flex-basis: 100%; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
   .chips { display: flex; gap: 4px; flex-wrap: wrap }
   .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: grab; border: 2px solid transparent }
@@ -194,6 +202,7 @@
           <button id="chooseSong">Song from library</button>
           <button id="addtext">Text</button>
           <button id="addcountdown" title="A countdown to the time the service starts">Countdown</button>
+          <button id="addbible" title="A Bible passage, in one translation or two side by side">Bible passage</button>
           <button type="button" id="addmediabutton">Picture or video</button><input type="file" id="addmedia" accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.m4v,.webm" hidden multiple>
           <button type="button" id="addpptxbutton" aria-describedby="pptxhelp">PowerPoint</button><input type="file" id="addpptx" accept=".pptx" hidden>
           <small class="hint" id="pptxhelp">For Keynote, use File → Export To → PowerPoint, then choose the .pptx file.</small>
@@ -218,6 +227,7 @@
     </details>
   </aside>
   <section id="center">
+    <div id="heard" hidden aria-live="polite"></div>
     <input id="updatepptx" type="file" accept=".pptx" hidden>
     <div id="itemhead"><h2 id="itemtitle">Choose an item in the service</h2></div>
     <div id="grid"></div>
@@ -256,7 +266,7 @@
       <div><h2>Slides <span id="previewcount"></span></h2><div id="songpreview" aria-live="polite"></div></div>
     </div>
     <p class="error" id="songerror"></p>
-    <footer><button type="button" id="deletesong">Delete song</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button id="savesong" class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="deletesong">Delete song</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button id="savesong" class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -266,7 +276,7 @@
     <p class="hint" id="slidehint"></p>
     <label>Words <textarea id="slidetext" rows="7" spellcheck="true"></textarea></label>
     <p class="error" id="slideerror"></p>
-    <footer><button type="button" id="slidesplit" title="Start a new slide at the line the cursor is on">Split at the cursor</button><button type="button" id="slidemerge" title="Put this slide and the next slide of the section on one slide">Join with the next slide</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="slidesplit" title="Start a new slide at the line the cursor is on">Split at the cursor</button><button type="button" id="slidemerge" title="Put this slide and the next slide of the section on one slide">Join with the next slide</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -277,7 +287,7 @@
     <p id="arrangeorder" style="font-weight:600"></p>
     <label>Name <input id="arrangename" maxlength="60" placeholder="Christmas Eve"></label>
     <p class="error" id="arrangeerror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -288,7 +298,23 @@
     <label>Slides (a blank line starts the next slide) <textarea id="textbody" rows="12"></textarea></label>
     <label>Show as <select id="textstyle"><option value="full">Words on the screen</option><option value="lower">Lower third: the first line is the name, the rest goes under it</option></select></label>
     <p class="error" id="texterror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
+  </form>
+</dialog>
+
+<dialog id="bibledialog">
+  <form method="dialog" id="bibleform">
+    <h3>Bible passage</h3>
+    <p class="hint" id="biblehint">Write a passage like John 3:16-18 or Psalm 23. Choose a second translation to show the two side by side.</p>
+    <label>Passage <input id="bibleref" maxlength="80" placeholder="John 3:16-18" autocomplete="off"></label>
+    <div class="three">
+      <label>Translation <select id="biblefirst"></select></label>
+      <label>Side by side with <select id="biblesecond"></select></label>
+      <label>Verses on a slide <select id="bibleper"><option value="0">as fits (1 or 2)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    </div>
+    <div class="row"><button type="button" id="bibleimportbutton" title="Zefania XML, OSIS XML or SHOWTIME JSON">Import a Bible</button><input type="file" id="bibleimport" accept=".xml,.osis,.json" hidden><button type="button" id="bibleremove" title="Removes the Bible chosen under Translation">Remove this Bible</button><span class="hint">SHOWTIME has no Bible text of its own. Import the translations your church may show.</span></div>
+    <p class="error" id="bibleerror"></p>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Add</button></footer>
   </form>
 </dialog>
 
@@ -303,7 +329,7 @@
     <label>Words above the time <input id="countwords" maxlength="200" placeholder="We start in"></label>
     <label>At zero <select id="countthen"><option value="stay">stay at 0:00</option><option value="next">go to the next slide</option></select></label>
     <p class="error" id="counterror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -317,7 +343,7 @@
       <label>Velocity <input id="cuevelocity" type="number" min="1" max="127" value="127"></label>
     </div>
     <p class="error" id="cueerror"></p>
-    <footer><button type="button" id="cueremove">Remove cue</button><button type="button" id="cuetest">Send it now</button><span style="flex:1"></span><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" id="cueremove">Remove cue</button><button type="button" id="cuetest">Send it now</button><span style="flex:1"></span><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 
@@ -367,7 +393,7 @@
     <label>Notes mapped to actions, one per line: channel note action (next, back, clear, clear-slide, clear-media). Channel 0 is any. <textarea id="m-map" rows="4" placeholder="1 1 next"></textarea></label>
     <datalist id="midiouts"></datalist><datalist id="midiins"></datalist>
     <p class="error" id="settingserror"></p>
-    <footer><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="save">Save</button></footer>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary" value="save">Save</button></footer>
   </form>
 </dialog>
 </body>
