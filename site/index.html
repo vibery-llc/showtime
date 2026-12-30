@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vibery:SHOWTIME</title>
-<meta name="claude:search" content="Landing page for vibery:SHOWTIME, a Mac app that runs a church service's screens, cameras, lights and stream from the Planning Center plan. It shows a mock of the operator screen, what the app does, the rules it is built on, and a public roadmap of what has shipped, what is in progress and what comes next. Dark booth-style design with red live and green preview colours.">
-<meta name="description" content="SHOWTIME runs a church service's screens, cameras, lights and stream from one Mac, using your Planning Center plan. Built at a real church every week.">
+<meta name="description" content="SHOWTIME helps church volunteers run slides, lighting cues and OBS from a Mac using a Planning Center plan.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;800&display=swap" rel="stylesheet">
@@ -42,7 +41,9 @@ nav .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:12px m
 .logo span{color:var(--muted);font-weight:500}
 nav a.l{color:var(--soft);text-decoration:none;font-weight:600;font-size:15px;padding:8px 2px}
 nav a.l:hover{color:var(--ink)}
-@media(max-width:620px){nav a.l.hide{display:none}}
+@media(max-width:760px){nav a.l.hide{display:none}nav .wrap{gap:10px}}
+@media(max-width:480px){nav a[href="#alpha"]{display:none}}
+@media(max-width:350px){nav a[href^="https:"]{display:none}}
 
 /* hero */
 .hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:center}
@@ -148,23 +149,23 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
   <div class="wrap">
     <a class="logo" href="#top">vibery<span>:</span>SHOWTIME</a>
     <a class="l hide" href="#jobs">What it does</a>
-    <a class="l hide" href="#rules">How it's built</a>
+    <a class="l hide" href="#rules">Design principles</a>
     <a class="l" href="#roadmap">Roadmap</a>
     <a class="l" href="https://github.com/vibery-llc/showtime">GitHub</a>
-    <a class="l" href="#alpha">Join the alpha</a>
+    <a class="l" href="#alpha">Alpha plans</a>
   </div>
 </nav>
 
 <header class="band" id="top">
   <div class="wrap hero">
     <div class="copy">
-      <h1>Run Sunday's screens, cameras and stream from one Mac.</h1>
-      <p class="lede">SHOWTIME reads your Planning Center plan and gives each volunteer one job on one screen: the words, the cameras or the lights. What's live and what's next are always in view, and every press tells you whether it landed.</p>
+      <h1>Run Sunday's slides and stream from one Mac.</h1>
+      <p class="lede">Bring your Planning Center service into SHOWTIME. Volunteers can follow the running order, see the current slide and prepare the next one while the production director manages OBS.</p>
       <div class="ctas">
-        <a class="btn main" href="#alpha">Join the alpha</a>
+        <a class="btn main" href="#alpha">Alpha plans</a>
         <a class="btn alt" href="#roadmap">See the roadmap</a>
       </div>
-      <p class="where">In use every week at our first church, running alongside their existing setup.</p>
+      <p class="where">In testing alongside an existing church setup.</p>
     </div>
 
     <div>
@@ -195,7 +196,7 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
           <span>Next item: Welcome</span>
         </div>
       </div>
-      <p class="sample">Sample service, public-domain hymn</p>
+      <p class="sample">Concept preview with a public-domain hymn</p>
     </div>
   </div>
 </header>
@@ -213,11 +214,11 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
 <section class="band" id="rules">
   <div class="wrap">
     <div class="big-rule">
-      <h3>Nothing outside the building can control anything inside it.</h3>
-      <p>Commands stay in the room. Status, transcripts and recordings leave by outbound push only. The web dashboard, the internet and we ourselves have no way into a booth machine. Every feature is checked against this before it's built.</p>
+      <h3>Keep control in the room.</h3>
+      <p>Booth operators issue commands locally. The system is designed to send status, transcripts and recordings out without accepting commands from a remote dashboard.</p>
     </div>
     <div class="head">
-      <h2>How it's built</h2>
+      <h2>Design principles</h2>
     </div>
     <div class="rules" id="ruleList"></div>
   </div>
@@ -238,8 +239,8 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
 <section class="band" id="alpha">
   <div class="wrap alpha">
     <div class="head" style="margin:0">
-      <h2>Join the alpha</h2>
-      <p class="lede">We're opening SHOWTIME to a small group of churches and Mac streamers. It's pay what you want, and you talk to the people building it.</p>
+      <h2>Alpha plans</h2>
+      <p class="lede">SHOWTIME is free and open source. We plan to invite a small group of churches and Mac streamers to try it and share feedback.</p>
       <ul>
         <li>A Mac in your booth or at your desk</li>
         <li>Planning Center Services, if you're a church</li>
@@ -247,9 +248,9 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
       </ul>
     </div>
     <div class="ask">
-      <h3>Tell us about your setup</h3>
-      <p>Send us your switcher, presentation software and how you stream today, and we'll tell you honestly whether SHOWTIME can help yet.</p>
-      <p><a class="btn main" id="contact" href="#alpha">Sign-up link coming soon</a></p>
+      <h3>Sign-up is coming soon</h3>
+      <p>While you wait, you can browse the source code and see what works today.</p>
+      <p><a class="btn main" href="https://github.com/vibery-llc/showtime">Explore SHOWTIME on GitHub</a></p>
     </div>
   </div>
 </section>
@@ -257,7 +258,7 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
 <footer class="band">
   <div class="wrap">
     <span>vibery:SHOWTIME, made by Vibery for churches and streamers.</span>
-    <span>Roadmap and issues on <a href="https://github.com/vibery-llc/showtime">GitHub</a>. Built on libobs from the OBS Studio project.</span>
+    <span>Roadmap and issues on <a href="https://github.com/vibery-llc/showtime">GitHub</a>. Connects to <a href="https://obsproject.com/">OBS Studio</a> for streaming and recording.</span>
   </div>
 </footer>
 
@@ -268,7 +269,7 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
   const jobs = [
     {t:'Words on the screens', s:'ship', st:'Built, in testing', d:'Songs, sermon slides, countdowns, announcements and lower thirds on the room screens and the stream. Pulls the service from Planning Center and opens ProPresenter files. Edit a song once and every repeat of that verse changes.'},
     {t:'Stage display', s:'ship', st:'Built, in testing', d:'A confidence screen for the band with the current and next line, chords and key changes, and a clock.'},
-    {t:'Follow mode', s:'ship', st:'Tried on a Sunday', d:'Trial it with no risk: SHOWTIME follows the slides your current presentation app is showing, so your team can compare the two during a real service.'},
+    {t:'Follow mode', s:'ship', st:'Tried on a Sunday', d:'SHOWTIME follows the slides your current presentation app is showing, so your team can compare the two during a real service.'},
     {t:'Lights in step', s:'now', st:'In the pilot', d:'Sends lighting cues with each slide over network MIDI, and keeps the connection to the lighting Mac alive so cues don\'t silently stop.'},
     {t:'Stream and switcher watch', s:'now', st:'In the pilot', d:'Watches what the switcher is sending to the stream and the recorder, and speaks up only when something needs a person.'},
     {t:'Cameras', s:'next', st:'Next', d:'Preview and take from the app, with the switcher confirming what is on air. Phones as extra cameras come later.'},
@@ -278,9 +279,9 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
 
   const rules = [
     {t:'One job per screen', d:'A volunteer sees their own job and where we are in the service. Nothing else competes for their attention.'},
-    {t:'Live means confirmed', d:'"On screen now" shows what the device reported back, not what was asked for. If a press doesn\'t land, you see that within a second.'},
+    {t:'Live means confirmed', d:'Operators need to know whether a device confirmed a command or is still responding.'},
     {t:'Quiet when it\'s working', d:'No wall of green lights. Status speaks up in one plain sentence when someone has to act.'},
-    {t:'Listening stays on the Mac', d:'Speech to text runs on the device. No audio leaves the building, and a cloud fallback is never switched on silently.'},
+    {t:'Listening stays on the Mac', d:'Speech recognition runs on the Mac. A cloud service should never take over transcription without permission.'},
     {t:'Open tech only', d:'Open protocols and formats between machines, so your setup is never locked to one vendor\'s licence.'},
     {t:'A person can always override', d:'Voice and suggestions come in stages: push to talk first, then proposals a person accepts. Nothing acts on air on its own.'},
   ];
@@ -293,11 +294,20 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
   const REPO = 'vibery-llc/showtime';
   const fmt = d => d ? new Date(d).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'}) : '';
   const getJSON = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  // Read full pages before filtering. GitHub counts pull requests in the issues endpoint.
+  async function allPages(endpoint) {
+    const rows = [];
+    for (let page = 1; ; page++) {
+      const batch = await getJSON(`${endpoint}?state=all&per_page=100&page=${page}`);
+      rows.push(...batch);
+      if (batch.length < 100) return rows;
+    }
+  }
   async function live() {
     const api = `https://api.github.com/repos/${REPO}`;
     const [ms, issues] = await Promise.all([
-      getJSON(`${api}/milestones?state=all&per_page=100`),
-      getJSON(`${api}/issues?state=all&per_page=100`)]);
+      allPages(`${api}/milestones`),
+      allPages(`${api}/issues`)]);
     return {live: true, milestones: ms.map(m => ({number:m.number, title:m.title, state:m.state, due_on:m.due_on, closed_at:m.closed_at,
         description:(m.description || '').split('\n---')[0].trim()})),
       issues: issues.filter(i => !i.pull_request && i.milestone && i.labels.some(l => l.name === 'roadmap' || l.name === 'bug'))
@@ -312,7 +322,7 @@ footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
       const done = its.filter(i => i.state === 'closed').length, bugs = its.filter(i => i.bug).length;
       const cls = m.state === 'closed' ? 'closed' : m === firstOpen ? 'now' : 'planned';
       const state = {closed:'Closed', now:'In progress', planned:'Planned'}[cls];
-      const due = m.state === 'closed' ? 'Done ' + fmt(m.due_on || m.closed_at) : m.due_on ? 'Due ' + fmt(m.due_on) : 'No date';
+      const due = m.state === 'closed' ? (m.closed_at ? 'Done ' + fmt(m.closed_at) : 'Closed') : m.due_on ? 'Due ' + fmt(m.due_on) : 'No date';
       const count = its.length ? `${done} of ${its.length} closed` + (bugs ? ` · ${bugs} bug fix${bugs > 1 ? 'es' : ''}` : '') : 'Nothing filed yet';
       const rows = its.length ? its.map(i => `<li class="${i.state === 'closed' ? 'done' : ''}"><span class="st">${i.state === 'closed' ? '✓' : '○'}</span><span class="t">${esc(i.title)}</span><span class="k ${i.bug ? 'bug' : ''}">${i.bug ? 'bug' : 'feature'}</span><span class="n">#${i.number}</span></li>`).join('')
         : '<li><span class="t" style="color:var(--muted)">No issues filed for this milestone yet.</span></li>';
