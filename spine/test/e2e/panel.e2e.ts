@@ -282,3 +282,15 @@ test("returning to OBS control cancels held Practice camera and Take buttons", a
   }
   expect(sent).toEqual([]);
 });
+
+test("holding Enter cannot confirm Next or trigger another action", async ({ page }) => {
+  await page.goto(await start());
+  await expect(page.locator("#mode")).toHaveText("OBS control");
+  await page.locator("#next").focus();
+  await page.keyboard.down("Enter");
+  await expect(page.locator("#next")).toHaveAttribute("data-armed", "true");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(page.locator("#next")).toHaveAttribute("data-armed", "true", { timeout: 500 });
+  await expect(page.locator("#now")).toHaveText("Not started");
+});
