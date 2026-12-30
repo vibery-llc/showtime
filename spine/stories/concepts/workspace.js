@@ -21,7 +21,9 @@ const sections = ['Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Chorus'];
 function frame(text, theme) {
   const node = document.createElement('span');
   node.className = 'projection ' + theme;
-  node.textContent = text;
+  const words = document.createElement('span');
+  words.textContent = text;
+  node.append(words);
   return node;
 }
 
@@ -55,6 +57,7 @@ export function workspace() {
           <label>Theme<select class="theme"></select></label></div>
         <label>Slide text<textarea required rows="4" maxlength="220"></textarea></label>
         <p class="hint">Theme applies to this item. Changes last until the example reloads.</p>
+        <p class="warning" role="alert"></p>
         <div class="actions"><button type="button">Cancel</button><button type="submit">Save changes</button></div>
       </form>
     </dialog>`;
@@ -125,7 +128,18 @@ export function workspace() {
     $('dialog h1').textContent = item.title;
     picker.replaceChildren(...draft.map((_, i) => new Option(String(i + 1), String(i))));
     theme.value = item.theme;
-    const preview = () => $('.draft').replaceChildren(frame(field.value, theme.value));
+    const preview = () => {
+      const sample = frame(field.value, theme.value);
+      $('.draft').replaceChildren(sample);
+      // Check all pages because the new type treatment applies to the whole item.
+      const overflow = draft.findIndex(text => {
+        sample.firstChild.textContent = text;
+        return sample.firstChild.offsetHeight > sample.clientHeight * 0.78;
+      });
+      sample.firstChild.textContent = field.value;
+      $('.warning').textContent = overflow < 0 ? '' : `Shorten slide ${overflow + 1} to fit the screen.`;
+      $('button[type=submit]').disabled = overflow >= 0;
+    };
     const load = () => { field.value = draft[picker.selectedIndex]; field.setCustomValidity(''); preview(); };
     field.oninput = () => {
       draft[picker.selectedIndex] = field.value;
@@ -149,8 +163,8 @@ export function workspace() {
       dialog.close();
       draw();
     };
-    load();
     dialog.showModal();
+    load();
   };
   $('.actions button').onclick = () => dialog.close();
   draw();

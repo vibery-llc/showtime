@@ -37,3 +37,26 @@ test('browsing a rundown item does not immediately put it on screen', async ({ p
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.body.scrollWidth)).toBe(375);
 });
+
+test('drafts keep the screen shape and flag copy that needs another slide', async ({ page }) => {
+  await page.goto('/iframe.html?id=presenter-workspace--sunday&viewMode=story');
+  await page.getByRole('button', { name: 'Edit slides' }).click();
+  await page.getByLabel('Theme').selectOption('paper');
+  await page.getByLabel('Slide text').fill('Welcome to the Sunday service. '.repeat(7));
+  const frame = await page.locator('.draft .projection').boundingBox();
+  expect(frame!.width / frame!.height).toBeCloseTo(16 / 9, 1);
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  await page.getByLabel('Slide text').fill('Welcome');
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+});
+
+test('the mobile transport stays reachable when Next opens a longer item', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/iframe.html?id=presenter-workspace--sunday&viewMode=story');
+  await page.getByRole('button', { name: /Welcome/ }).first().click();
+  await page.getByRole('button', { name: /Show slide 1/ }).click();
+  const next = page.locator('.transport .next');
+  await next.click();
+  await expect(page.getByRole('status')).toBeInViewport({ ratio: 0.9, timeout: 1200 });
+  await expect(next).toBeInViewport({ ratio: 0.9, timeout: 1200 });
+});
