@@ -1,11 +1,18 @@
 {
   "name": "streamer-kit",
   "private": true,
-  "description": "Browser checks for the Streamer Kit landing page. The kit itself needs no Node.",
+  "description": "Development tools for SHOWTIME browser checks and design system",
   "scripts": {
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "storybook": "storybook dev --host 127.0.0.1 --port 6006 --disable-telemetry --no-version-updates",
+    "build-storybook": "storybook build --disable-telemetry",
+    "test-storybook": "npm run build-storybook && playwright test -c playwright.storybook.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "@storybook/addon-docs": "^11.1.2",
+    "@storybook/html-vite": "^11.1.2",
+    "storybook": "^11.1.2",
+    "vite": "^8.4.6"
   }
 }

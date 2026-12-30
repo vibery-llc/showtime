@@ -17,6 +17,36 @@ Nothing outside the building controls anything inside it. Commands stay on site.
 | `app/` | The Booth menu bar app for each production Mac, and `app/Showtime`, the SHOWTIME app with on-device listening (Swift, macOS). |
 | `scripts/` | Repository tools, such as the pre-publish check. |
 
+## Sermon slides in Presenter
+
+Choose **+ Add → PowerPoint** to import a .pptx file. For Keynote, choose **File → Export To → PowerPoint** first. The existing Mac converter requires LibreOffice and the Swift toolchain. Import up to 100 slides and 25 MB. Check the rendered images and speaker notes before the service. Animations and embedded video do not play in rendered slides.
+
+To revise a sermon, edit it in the source application, export again and select the original item in Presenter. Choose **Update PowerPoint**, pick the revision and confirm **Replace slides**. This keeps the title, place in the service and timing. The screen must be clear or showing another item. Record and remove any slide lighting cues before replacement and assign them again afterward. A revision never takes a slide automatically.
+
+## Live loudness meter
+
+A read-only meter for a selected macOS audio input or a recording. With FFmpeg installed:
+
+```sh
+python3 spine/tools/live_loudness.py --list
+python3 spine/tools/live_loudness.py --file recording.m4a
+python3 spine/tools/live_loudness.py "Your Audio Device" --minutes 10 --target -14 --tp -1
+```
+
+It reports integrated, short-term and momentary loudness, true peak and loudness range. Targets are configurable references, not platform guarantees; the optional `--log` records numerical measurements locally. No gain changes, console/OBS control, automatic stream routing or audio recording. This CLI is a foundation for a future Mixer/Status display; the control surface does not yet include it.
+
+## Design system
+
+Use Storybook to try the [operator components](spine/stories/README.md) without starting the spine, OBS, or the Mac app. With Node 22.12+ and npm, run these commands from the repository root.
+
+```sh
+cd spine
+npm ci
+npm run storybook
+```
+
+Open [Storybook](http://127.0.0.1:6006/) and select **Presenter → Cues → Ready**. Change the cue text or size in Controls and advance with Next. Storybook is for development only. The stations still run without Node.
+
 ## Running the tests
 
 - Spine: `spine/tools/test_all.sh` runs the Python tests and the Playwright browser tests (`cd spine && npm ci` first).

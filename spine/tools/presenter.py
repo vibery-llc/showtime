@@ -53,6 +53,63 @@ HEADING = re.compile(r"^\s*\[([^\]\n]{1,40})\](?:\s+cue\s+(?:(\d{1,2})\s*[:/]\s*
 LABEL_LINE = re.compile(r"^\s*(" + "|".join(re.escape(k) for k in KINDS) + r")(?:\s*(\d{1,2}))?\s*:?\s*$", re.I)
 META = re.compile(r"^\s*(title|key|author|authors|ccli|ccli song|copyright|order|lines)\s*[:#]\s*(.*)$", re.I)
 CHORD = re.compile(r"^[A-G](?:#|b)?(?:maj|min|m|M|dim|aug|sus|add)?\d*(?:sus\d*|add\d*|maj\d*|b\d+|#\d+)*(?:/[A-G](?:#|b)?)?$")
+# A ChordPro tab block: {start_of_tab} (or {sot}), optionally with a label, up to {end_of_tab} (or {eot}).
+# Everything inside the block is literal tab content, never words for the screens; the song's own
+# source field keeps it for the musician. A marker that is only half a directive is refused, not guessed.
+TAB_START = re.compile(r"^\s*\{\s*(start_of_tab|sot)\s*(?::[^\n]*?)?\s*\}\s*$", re.I)
+TAB_END = re.compile(r"^\s*\{\s*(end_of_tab|eot)\s*\}\s*$", re.I)
+TAB_START_BAD = re.compile(r"^\s*\{\s*(start_of_tab|sot)(?![\w])", re.I)
+TAB_END_BAD = re.compile(r"^\s*\{\s*(end_of_tab|eot)(?![\w])", re.I)
+CHORDPRO_DIRECTIVE = re.compile(r"^[^\S\n]*\{\s*(title|t|key|start_of_chorus|soc|comment|c|start_of_verse|sov)\s*[:}]", re.I | re.M)
+# A tab marker counts even when it is only half written ({start_of_tab with no }), so a broken block
+# is refused rather than read as words; like the markers themselves it must sit at the start of its
+# line, and a brace phrase inside ordinary words never makes plain text ChordPro.
+TAB_MARKER = re.compile(r"(?m)^[^\S\n]*\{\s*(start_of_tab|sot|end_of_tab|eot)(?![\w])", re.I)
+
+
+def normalize_words(text):
+    """The one form every reading of a song's words starts from: the line breaks of every kind — the
+    pairs and singles, and the line separator some exports use — and a leading byte-order mark, all
+    gone. parse_song reads its words in this form, so the decisions taken before a save (is it
+    ChordPro, does it hold a tab block) take them on this form too, and see the same lines."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").lstrip("\ufeff")
+
+
+def is_chordpro(text):
+    """Whether text reads as ChordPro: any known directive, or a tab marker at the start of its line.
+    What it decides: which songs chordpro_to_sections rewrites, and whether text pasted into the song
+    editor becomes the song's source, as a file import's does."""
+    text = normalize_words(text)
+    return bool(CHORDPRO_DIRECTIVE.search(text) or TAB_MARKER.search(text))
+
+
+def has_tab_block(text):
+    """Whether the words hold a whole tab block. A ChordPro reading strips the block out of the
+    words, so a song that already exists cannot take one: its source keeps the file's tab, or there
+    is none, and either way the pasted block would be lost. Refused, not guessed at."""
+    return any(TAB_START.match(line) for line in normalize_words(text).split("\n"))
+
+def strip_tab_blocks(text):
+    # Validate before passing the text to the existing chord parser; leave no
+    # tab rows on audience slides or charts. Original source is kept separately.
+    opened = 0
+    words = []
+    for number, line in enumerate(text.split("\n"), 1):
+        if opened:
+            if TAB_END.match(line):
+                opened = 0
+            continue
+        if TAB_START_BAD.match(line):
+            if not TAB_START.match(line):
+                raise PresenterError(f"Line {number}: a tab marker like {{start_of_tab}} is not a whole directive, so the song was not imported.")
+            opened = number
+            continue
+        if TAB_END_BAD.match(line):
+            raise PresenterError(f"Line {number}: there is an {{end_of_tab}} with no {{start_of_tab}} open, so the song was not imported.")
+        words.append(line)
+    if opened:
+        raise PresenterError(f"The tab block that opens at line {opened} with {{start_of_tab}} is never closed with {{end_of_tab}}, so the song was not imported.")
+    return "\n".join(words)
 
 DEFAULT_SETTINGS = {
     "linesPerSlide": 2,
@@ -309,14 +366,15 @@ def parse_song(text, name=""):
     Chords are kept separately for the confidence screen. Returns a song without an id."""
     if not isinstance(text, str):
         raise PresenterError("A song is text.")
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace(" ", "\n").lstrip("﻿")
+    text = normalize_words(text)
     if len(text) > TEXT_MOST:
         raise PresenterError("That song is too long.")
     song = {"title": "", "author": "", "ccli": "", "copyright": "", "order": "", "lines": 0, "sections": []}
-    # Only at the start of a line: "\\{c: softly}" and "sing {c: softly}" are words.
-    chordpro = re.search(r"^[^\S\n]*\{\s*(title|t|key|start_of_chorus|soc|comment|c|start_of_verse|sov)\s*[:}]", text, re.I | re.M)
+    # A tab marker makes a file ChordPro even when it is only half written ({start_of_tab with no }),
+    # so a broken block is refused rather than read as words; see is_chordpro for the rule.
+    chordpro = is_chordpro(text)
     if chordpro:
-        text = chordpro_to_sections(text, song)
+        text = chordpro_to_sections(strip_tab_blocks(text), song)
     lines = text.split("\n")
     sections, current, body = [], None, []
     footer = after_number = False
@@ -768,7 +826,16 @@ def check_song(song):
         raise PresenterError("Two sections have the same label. Number them (Chorus 1, Chorus 2).")
     if not fields["title"]:
         raise PresenterError("A song needs a title.")
+    source = song.get("source")
+    if source is not None:
+        if not isinstance(source, str):
+            raise PresenterError("The song's original source is text.")
+        if len(source) > TEXT_MOST:
+            # Kept exactly or not at all: the source is never cut short to fit.
+            raise PresenterError("The song's original source is longer than the library keeps, so the song was not saved.")
     made = dict(fields, lines=lines, sections=kept)
+    if source is not None:
+        made["source"] = source
     resolve_order(made)   # an order naming a missing section is refused now, not on Sunday
     made["arrangements"] = check_arrangements(made, song.get("arrangements") or {})
     look = song.get("look", "")
@@ -929,6 +996,15 @@ class Presenter:
     # -- reading --
     def _item(self, item_id):
         return next((i for i in self.service["items"] if i["id"] == item_id), None)
+
+    @staticmethod
+    def _deck_version(item):
+        # Follower stills also carry notes, but ProPresenter owns their slides.
+        if item and "follows" in item:
+            return None
+        if item and item["type"] == "pictures" and item.get("pictures") and all("notes" in p for p in item["pictures"]):
+            return item.get("deckVersion", "legacy")
+        return None
 
     def _slides(self, item):
         """The slides of one playlist item, ready for the grid and the screens."""
@@ -1107,6 +1183,11 @@ class Presenter:
             items = []
             for item in self.service["items"]:
                 entry = dict(item, slides=self._slides(item))
+                version = self._deck_version(item)
+                if version:
+                    entry["deckVersion"] = version
+                else:
+                    entry.pop("deckVersion", None)
                 if item["type"] == "song":
                     song = self.songs.get(item["songId"])
                     entry["title"] = song["title"] if song else "(song removed from the library)"
@@ -1296,9 +1377,15 @@ class Presenter:
             return None
         live = self.live
         place = next((n for n, i in enumerate(items) if i["id"] == live["itemId"]), None)
-        if place is None or live["slide"] is None:
+        if place is None:
             return (items[0]["id"], 0) if by > 0 else None
-        slide = live["slide"] + by
+        if live["slide"] is None:
+            # A cleared, replaced deck has no current slide. Resume here, not at service start.
+            if self._deck_version(items[place]) is None:
+                return (items[0]["id"], 0) if by > 0 else None
+            slide = 0 if by > 0 else -1
+        else:
+            slide = live["slide"] + by
         if 0 <= slide < len(self._slides(items[place])):
             return items[place]["id"], slide
         place += 1 if by > 0 else -1
@@ -1442,7 +1529,9 @@ class Presenter:
                 return self._keep_song(check_song(songformats.read_songpro(text, name)))
         except songformats.SongFormatError as error:
             raise PresenterError(str(error)) from None
-        return self._keep_song(check_song(finish(parse_song(text, name))))
+        song = finish(parse_song(text, name))
+        song["source"] = text
+        return self._keep_song(check_song(song))
 
     def _keep_song(self, song):
         song_slides(song, self.settings["linesPerSlide"])
@@ -1595,6 +1684,27 @@ class Presenter:
             os.replace(temporary, path)
         return name
 
+    def replace_powerpoint(self, item_id, version, pictures):
+        """Recheck after rendering. A different operator could have taken or revised the deck."""
+        with self.news:
+            item = self._item(item_id)
+            if not version or self._deck_version(item) != version:
+                raise PresenterError("The PowerPoint changed or was removed. Reopen it and try again.")
+            if self.live["itemId"] == item_id and self.live["showing"]:
+                raise PresenterError("Clear the screen or show another item before updating this PowerPoint.")
+            if item.get("cues"):
+                raise PresenterError("Remove the slide cues before updating, then assign them to the revised slides.")
+            # Commit the new service to disk before changing in-memory state or the cursor.
+            revision = dict(item, pictures=pictures, deckVersion=new_id())
+            items = [revision if old is item else old for old in self.service["items"]]
+            service = dict(self.service, items=items)
+            write_json(self.folder / "service.json", service)
+            self.service = service
+            if self.live["itemId"] == item_id:
+                self.live.update(slide=None, since=None, at=None)
+            self._changed()
+            return item_id
+
     def add_item(self, item, place=None):
         with self.news:
             if len(self.service["items"]) >= SERVICE_MOST:
@@ -1637,9 +1747,29 @@ def _need_id(asked, key="id"):
 
 def do_song_save(self, asked, cues):
     song = asked.get("song")
+    fresh = None
     if isinstance(song, dict) and isinstance(song.get("text"), str):
-        song = dict(finish(parse_song(song["text"])), id=song.get("id"))
+        text = song["text"]
+        song = dict(finish(parse_song(text)), id=song.get("id"))   # a broken block is refused here, before any write
+        fresh = text if is_chordpro(text) else None
     old = self.songs.get(song.get("id")) if isinstance(song, dict) and isinstance(song.get("id"), str) else None
+    if isinstance(song, dict):
+        # Where a song's source comes from: a song that exists keeps the one it was given, exactly,
+        # whatever the new words are; a song newly made from text recognised as ChordPro takes the
+        # submitted text as its source, as a file import's is. What a page itself sends as "source"
+        # is never trusted. A tab block in the words of a song that already exists would be stripped
+        # out with nothing to hold it, so that save is refused outright — not checked against the old
+        # source, which cannot show where the block would sit or that it is the same tab.
+        song = dict(song)
+        song.pop("source", None)
+        if old:
+            if fresh is not None and has_tab_block(text):
+                raise PresenterError("The words you saved hold a tab block, which the song's words never keep. "
+                                     "Nothing was changed: import the file to keep its tab, or take the tab out of the words.")
+            if old.get("source") is not None:
+                song["source"] = old["source"]
+        elif fresh is not None:
+            song["source"] = fresh
     if old and isinstance(song.get("sections"), list):
         # the words editor shows only each section's first cue; keep the cues on its later slides,
         # each following its words if the edit moved them (to the first slide, it becomes the section's cue)
@@ -2085,8 +2215,19 @@ def do_service_new(self, asked, cues):
     self._save_service()
 
 
+def _slide_target(self, asked):
+    """Check the rendered revision under the change lock before using a slide number."""
+    item = self._item(_need_id(asked, "itemId"))
+    if item is None:
+        raise PresenterError("That item is no longer in the service.")
+    version = self._deck_version(item)
+    if version is not None and asked.get("deckVersion", "legacy") != version:
+        raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")
+    return item
+
+
 def do_take(self, asked, cues):
-    self._go(_need_id(asked, "itemId"), asked.get("slide"), cues)
+    self._go(_slide_target(self, asked)["id"], asked.get("slide"), cues)
 
 
 def do_step(self, asked, cues):
@@ -2125,9 +2266,7 @@ def do_message(self, asked, cues):
 def do_cue_set(self, asked, cues):
     """Set or clear the MIDI cue on one slide. On a song the cue belongs to that slide of its section,
     so it goes out each time the song reaches it, in this service and the next."""
-    item = self._item(_need_id(asked, "itemId"))
-    if item is None:
-        raise PresenterError("That item is no longer in the service.")
+    item = _slide_target(self, asked)
     slide = asked.get("slide")
     slides = self._slides(item)
     if type(slide) is not int or not 0 <= slide < len(slides):

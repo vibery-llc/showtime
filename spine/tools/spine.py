@@ -81,6 +81,7 @@ remote.FILES["/obs/pages/takes.js"] = ("obs/pages/takes.js", "text/javascript; c
 # The one app: the top bar every station shares, and the Status station (tools/station.py).
 remote.FILES["/obs/pages/topbar.js"] = ("obs/pages/topbar.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; charset=utf-8")
+remote.FILES["/obs/pages/status.css"] = ("obs/pages/status.css", "text/css; charset=utf-8")
 remote.FILES["/obs/pages/tracks.html"] = ("obs/pages/tracks.html", "text/html; charset=utf-8")
 # The presenter (tools/presenter.py): the operator's page, and the page each screen shows.
 remote.FILES["/obs/pages/presenter.html"] = ("obs/pages/presenter.html", "text/html; charset=utf-8")
@@ -605,7 +606,7 @@ class Handler(mixer.Handler):
         A song goes into the library, a ProPresenter deck or a PowerPoint into the service as slides, and a picture or
         video is kept for the service or the background (the answer names its file)."""
         made = self.server.presenter
-        query = parse_qs(self.path.partition("?")[2])
+        query = parse_qs(self.path.partition("?")[2], keep_blank_values=True)
         kind, name = query.get("kind", [""])[0], query.get("name", [""])[0][:200]
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -646,11 +647,15 @@ class Handler(mixer.Handler):
                     return self._json(409, {"error": "A PowerPoint is already importing."})
                 try:
                     slides = presentations.render_powerpoint(self.rfile.read(length))
+                    pictures = [{"file": made.keep_picture(image), "title": title, "notes": notes} for title, _, notes, image in slides]
+                    if "replace" in query:
+                        made_id = made.replace_powerpoint(query["replace"][0], query.get("version", [""])[0], pictures)
+                    else:
+                        title = (name.rsplit(".", 1)[0] or "PowerPoint")[:120]
+                        made_id = made.add_item({"type": "pictures", "title": title, "pictures": pictures,
+                                                 "deckVersion": presenter.new_id(), "cues": {}})
                 finally:
                     self.server.presenter_import.release()
-                pictures = [{"file": made.keep_picture(image), "title": title, "notes": notes} for title, _, notes, image in slides]
-                title = (name.rsplit(".", 1)[0] or "PowerPoint")[:120]
-                made_id = made.add_item({"type": "pictures", "title": title, "pictures": pictures, "cues": {}})
                 return self._json(200, dict(made.state(), made=made_id))
             self.close_connection = True
             raise presenter.PresenterError("Import a song, a Bible, a ProPresenter deck, a PowerPoint, a picture or a video.")

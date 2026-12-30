@@ -405,6 +405,68 @@ class Spine:
         return self.inner.ask(method, path, body, token=token, headers=headers)
 
 
+def replace_powerpoint(tmp):
+    """Exercise the actual import handler. Stub only native slide rendering for cross-platform runs."""
+    import io
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    import spine
+
+    made = P.Presenter(Path(tmp) / "sermon", None, clock=lambda: 60)
+    server = SimpleNamespace(presenter=made, presenter_import=threading.Lock())
+
+    def upload(query="", render=None):
+        request = SimpleNamespace(path="/api/presenter/import?kind=pptx&name=Talk.pptx" + query,
+                                  server=server, rfile=io.BytesIO(b"deck"), headers={"Content-Length": "4"},
+                                  _json=lambda status, body: (status, body))
+        with patch.object(spine.presentations, "render_powerpoint", side_effect=render or revision):
+            return spine.Handler._presenter_import(request)
+
+    def revision(data):
+        return [("Slide 1", "", "Revised notes", b"updated")]
+
+    _, first = upload(render=lambda data: [("Slide 1", "", "First notes", b"before"), ("Slide 2", "", "", b"last")])
+    target = first["made"]
+    version = first["service"]["items"][0]["deckVersion"]
+    update = "&replace=" + target + "&version=" + version
+    welcome = made.change({"command": "service.add", "type": "text", "text": "Welcome"})["made"]
+    made.change({"command": "service.move", "id": welcome, "to": 0})
+    made.change({"command": "service.update", "id": target, "title": "Sunday sermon", "advance": 12})
+    made.change({"command": "take", "itemId": target, "deckVersion": version, "slide": 1})
+    before = made.snapshot()
+    check(upload(update)[0] == 400 and made.snapshot() == before, "a live deck cannot be replaced")
+    made.change({"command": "clear", "layer": "all"})
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": {"channel": 1, "note": 60, "velocity": 127}})
+    check(upload(update)[0] == 400, "never guess where an existing slide cue belongs in a revision")
+    made.change({"command": "cue.set", "itemId": target, "deckVersion": version, "slide": 0, "cue": None})
+    check(upload("&replace=" + welcome)[0] == 400 and upload("&replace=")[0] == 400, "invalid replacements cannot append")
+    status, answer = upload(update)
+    items = made.state()["service"]["items"]
+    check(status == 200 and answer["made"] == target and [item["id"] for item in items] == [welcome, target],
+          "a revised PowerPoint keeps the same item and position instead of appending another deck")
+    check(items[1]["title"] == "Sunday sermon" and items[1]["advance"] == 12 and
+          [s["notes"] for s in items[1]["slides"]] == ["Revised notes"], "replace slides and notes but preserve title and timing")
+    check(made.snapshot()["slide"] is None and made.live["slide"] is None, "a cleared deck stays clear without a stale cursor")
+    check(upload(update)[0] == 400, "a stale editor cannot overwrite a newer revision")
+    check(made.snapshot()["next"]["image"] == items[1]["slides"][0]["image"], "the next preview stays with the revised sermon")
+    slide = {"itemId": target, "slide": 0}
+    current = dict(slide, deckVersion=items[1]["deckVersion"])
+    cue = {"channel": 1, "note": 62, "velocity": 127}
+    for old in (dict(slide, deckVersion=version), slide):
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=cue)), "changed"),
+              "a stale cue editor cannot add a cue to the replacement")
+        made.change(dict(current, command="cue.set", cue=cue))
+        check(refused(lambda: made.change(dict(old, command="cue.set", cue=None)), "changed")
+              and made.state()["service"]["items"][1]["slides"][0].get("cue") == cue,
+              "a stale cue editor cannot remove a new cue")
+        made.change(dict(current, command="cue.set", cue=None))
+        check(refused(lambda: made.change(dict(old, command="take")), "changed") and not made.live["showing"],
+              "a stale tile cannot take a replacement slide live")
+    made.change({"command": "next"})
+    check(made.live["itemId"] == target and made.live["slide"] == 0, "Next starts the revised sermon without restarting the service")
+    check(P.Presenter(Path(tmp) / "sermon", None).state()["service"]["items"] == items, "revisions survive restart")
+
+
 def through_spine(tmp):
     import test_spine
     spine = Spine(tmp)
@@ -464,6 +526,33 @@ def through_spine(tmp):
                   for entry in journal), "an import's file is not copied into the journal, only its size")
         status, actions_list = spine.ask("GET", "/api/actions")
         check(any(a["name"] == "presenter.change" and a["risk"] == "air" for a in actions_list["actions"]), "the presenter's actions are in the action list")
+
+        # the Looks rehearsal page fetches /api/presenter: a ChordPro file with a tab block sends no
+        # tab content to any screen, and keeps its exact source through the spine
+        tabbed = "{title: Tab Song}\r\n{c: Verse 1}\r\n[G]First line\r\n{start_of_tab: Intro}\r\ne|--0--|\r\n{end_of_tab}\r\n{soc}\r\n[Em]Chorus\r\n{eoc}\r\n"
+        status, answer = spine.ask("POST", "/api/presenter/import?kind=song&name=tabbed.cho", raw=tabbed.encode("utf-8"))
+        check(status == 200, "a ChordPro file with a tab block is imported through the spine")
+        tab_id = answer["made"]
+        status, answer = spine.ask("POST", "/api/presenter", {"command": "service.add", "type": "song", "songId": tab_id})
+        tab_item = answer["made"]
+        status, answer = spine.ask("POST", "/api/presenter", {"command": "take", "itemId": tab_item, "slide": 0})
+        status, full = spine.ask("GET", "/api/presenter")
+        check(status == 200 and "e|" not in json.dumps(full["service"]) and "--0--" not in json.dumps(full["service"]),
+              "the service state the Looks page fetches carries no tab content")
+        status, seen = spine.ask("GET", f"/api/presenter/live?since=0&key={key}", token=False)
+        check(status == 200 and "e|" not in json.dumps(seen) and "--0--" not in json.dumps(seen),
+              "and neither does the audience's live output")
+        status, one = spine.ask("GET", f"/api/presenter/song?id={tab_id}")
+        check(status == 200 and one["song"]["source"] == tabbed, "the import's exact source is kept through the spine")
+        status, answer = spine.ask("POST", "/api/presenter/import?kind=song&name=half.cho", raw=b"{sot\nWords here\n")
+        check(status == 400 and "whole directive" in answer.get("error", ""), "a half-written tab marker is refused by the import API")
+        check(len(spine.ask("GET", "/api/presenter")[1]["library"]) == 2, "and the refused import adds nothing to the library")
+        status, answer = spine.ask("POST", "/api/presenter", {"command": "song.save", "song": {"text": tabbed}})
+        status, one = spine.ask("GET", f"/api/presenter/song?id={answer['made']}")
+        check(status == 200 and one["song"]["source"] == tabbed, "a new song pasted as ChordPro through the API keeps its exact source")
+        status, answer = spine.ask("POST", "/api/presenter", {"command": "song.save", "song": {"id": tab_id, "text": "{title: Tab Song}\n{sot}\ne|--9--|\n{eot}\nNew words\n"}})
+        check(status == 400 and "tab block" in answer.get("error", ""), "saving a tab block into an existing song is refused by the API")
+        check(len(spine.ask("GET", "/api/presenter")[1]["library"]) == 3, "and that refusal changes nothing in the library")
     finally:
         spine.inner.stop()
         spine.obs.stop() if hasattr(spine.obs, "stop") else None
@@ -1455,6 +1544,162 @@ def song_editing(tmp):
           "looks and a song's settings are kept on disk")
 
 
+def chordpro_tabs(tmp):
+    """ChordPro tab blocks ({start_of_tab}/{sot} up to {end_of_tab}/{eot}) never reach the words on
+    the screens or the Looks rehearsal page, a broken block is refused at import without touching
+    the library, and the song keeps the exact source its import brought, through edits and a restart."""
+    tabbed = ("{title: Tab Song}\r\n{key: G}\r\n{c: Verse 1}\r\n[G]First line [C]of words\r\n[D]Second line\r\n"
+              "{start_of_tab: Intro}\r\ne|--0--2--|\r\nB|--1--3--|\r\n{end_of_tab}\r\n[E]Third line\r\n"
+              "{soc}\r\n[Em]Chorus words\r\n{eoc}\r\n")
+    made = P.Presenter(Path(tmp) / "tabs", None)
+    song_id = made.import_song("tabbed.cho", tabbed.encode("utf-8"))
+    song = made.songs[song_id]
+    check(song.get("source") == tabbed, "an import keeps the file's exact source as its own field, line breaks and all")
+    check([s["label"] for s in song["sections"]] == ["Verse 1", "Chorus"],
+          "a tab block takes no section of its own, and the sections around it stay")
+    check(song["sections"][0]["text"] == "First line of words\nSecond line\nThird line",
+          "guitar tab never becomes lyrics")
+    check(song["sections"][0].get("chart") == "[G]First line [C]of words\n[D]Second line\n[E]Third line",
+          "the chords beside a tab block are kept")
+    check(song["key"] == "G", "a tab block does not disturb the song's key")
+
+    # what the Looks rehearsal page reads: the service's slides, and the live slide on the screens
+    item_id = made.change({"command": "service.add", "type": "song", "songId": song_id})["made"]
+    made.change({"command": "take", "itemId": item_id, "slide": 0})
+    served = json.dumps(made.state()["service"]["items"])
+    live = json.dumps(made.snapshot())
+    check("e|" not in served and "--0--" not in served, "the service's slides the Looks page reads carry no tab content")
+    check("e|" not in live and "--0--" not in live, "the live slide and its chart on the screens carry no tab content")
+
+    short = P.parse_song("{title: T}\n{sov}\n[G]Verse opens\n{sot}\ne|-5-|\n{eot}\n[D]Verse closes\n")
+    check([s["text"] for s in short["sections"]] == ["Verse opens\nVerse closes"]
+          and short["sections"][0]["chart"] == "[G]Verse opens\n[D]Verse closes",
+          "the {sot} and {eot} short names work the same, and the verses on either side keep their chords")
+    held = P.parse_song("{title: T}\nWords\n[G]\n{start_of_tab}\ne|x|\n{end_of_tab}\nMore words")
+    check(held["sections"][0]["text"] == "Words\nMore words" and held["sections"][0]["chart"] == "Words\n[G]More words",
+          "a chord waiting before a tab block still lands on the next line of words")
+    check(refused(lambda: P.parse_song("{sot}\ne|x|\n{eot}\n"), "no words"), "a file that is only a tab block has no words")
+
+    # broken blocks are refused with a clear word, and the library is left exactly as it was
+    disk = (Path(tmp) / "tabs" / "songs.json").read_bytes()
+    check(refused(lambda: made.import_song("broken.cho", "{title: Broken}\nWords\n{sot}\nnever closed\n".encode()), "never closed"),
+          "a tab block that is never closed is refused at import")
+    check(refused(lambda: made.import_song("stray.cho", "{title: Stray}\nWords\n{end_of_tab}\nMore\n".encode()), "open"),
+          "an {end_of_tab} with nothing open is refused at import")
+    check(refused(lambda: made.import_song("half.cho", "{title: Half}\n{start_of_tab\nWords\n".encode()), "whole directive"),
+          "a tab marker that is not a whole directive is refused at import")
+    check(len(made.songs) == 1 and (Path(tmp) / "tabs" / "songs.json").read_bytes() == disk,
+          "a refused import leaves the library untouched")
+
+    # a half-written tab marker is refused even when it is the only thing ChordPro-like in the file:
+    # detection must not need the closing brace, and the refusal happens before anything is saved
+    for half in ("{start_of_tab\nWords here\n", "{sot\nWords here\n", "{end_of_tab\nWords here\n", "{eot\nWords here\n", "{sot extra\nWords\n"):
+        check(refused(lambda half=half: P.parse_song(half)), f"a half-written tab marker ({half.splitlines()[0]}) is refused, not read as words")
+    check(refused(lambda: made.import_song("sot.cho", "{sot\nWords here\n".encode()), "whole directive"),
+          "a file whose only marker is half-written is refused at import")
+    check(len(made.songs) == 1 and (Path(tmp) / "tabs" / "songs.json").read_bytes() == disk,
+          "and the library is left untouched again")
+    literal = P.finish(P.parse_song("Sot Song\n\nVerse 1\nWe wait for the Lord {sot to speak\nand {eot grace comes\n"))
+    check([s["text"] for s in literal["sections"]] == ["We wait for the Lord {sot to speak\nand {eot grace comes"],
+          "a brace-like phrase inside words never makes a plain song ChordPro, and stays as words")
+
+    # the source is kept exactly through every kind of edit, and only a new import sets a new one
+    made.change({"command": "slide.edit", "songId": song_id, "section": 0, "piece": 0, "text": "First line of words"})
+    check(made.songs[song_id]["source"] == tabbed and made.songs[song_id]["sections"][0]["text"] == "First line of words\nThird line",
+          "a slide edit keeps the source exactly and changes only the words")
+    made.change({"command": "song.set", "songId": song_id, "order": "V1 C"})
+    check(made.songs[song_id]["source"] == tabbed, "changing a song's order keeps the source exactly")
+    made.change({"command": "song.save", "song": {"id": song_id, "text": made.song(song_id)["text"]}})
+    check(made.songs[song_id]["source"] == tabbed, "saving the song's own words from the editor keeps the source exactly")
+    made.change({"command": "song.save", "song": {"id": song_id, "text": "{title: Tab Song}\n[Am]New words\n"}})
+    check(made.songs[song_id]["source"] == tabbed and made.songs[song_id]["sections"][0]["text"] == "New words",
+          "an edit whose words happen to be ChordPro (without a tab block) keeps the imported source and takes the new words")
+    given = made.song(song_id)
+    given["source"] = "replaced by a page"
+    given.pop("text", None)
+    made.change({"command": "song.save", "song": given})
+    check(made.songs[song_id]["source"] == tabbed, "a page cannot change a song's source")
+    made.change({"command": "song.save", "song": {"title": "Fresh", "sections": [{"label": "Verse", "text": "hi"}], "source": "sneaky"}})
+    check(all("source" not in s for s in made.songs.values() if s["title"] == "Fresh"),
+          "a song made in the editor, not imported, gets no source")
+    fresh_id = next(i for i, s in made.songs.items() if s["title"] == "Fresh")
+    made.change({"command": "song.delete", "id": fresh_id})
+
+    # the source is on disk, and survives a restart and the edits after it
+    check(json.loads((Path(tmp) / "tabs" / "songs.json").read_text())["songs"][0]["source"] == tabbed,
+          "the exact source is what the library saves")
+    again = P.Presenter(Path(tmp) / "tabs", None)
+    check(again.songs[song_id]["source"] == tabbed, "the source is kept after a restart")
+    again.change({"command": "slide.edit", "songId": song_id, "section": 0, "piece": 0, "text": "New WORDS"})
+    check(again.songs[song_id]["source"] == tabbed and again.songs[song_id]["sections"][0]["text"] == "New WORDS",
+          "an edit after a restart still keeps the source exactly")
+
+    # an oversize source is refused, never cut short to fit
+    check(refused(lambda: P.check_song(dict(song, source="x" * 200_001)), "longer"),
+          "a source too long to keep is refused rather than truncated")
+    check(P.check_song(dict(song, source=tabbed))["source"] == tabbed, "a source the library can hold is kept letter for letter")
+
+    # a new song pasted into the song editor as ChordPro takes the submitted text as its new source,
+    # exactly as a file import's is — CRLF and all — and it survives later edits and a restart
+    pasted = ("{title: Pasted Song}\r\n{key: G}\r\n{c: Verse 1}\r\n[G]First line\r\n"
+              "{start_of_tab: Intro}\r\ne|--0--|\r\n{end_of_tab}\r\n[D]Second line\r\n")
+    pasted_id = made.change({"command": "song.save", "song": {"text": pasted}})["made"]
+    check(made.songs[pasted_id]["source"] == pasted, "a new song pasted as ChordPro keeps the submitted text as its source, line breaks and all")
+    check([s["label"] for s in made.songs[pasted_id]["sections"]] == ["Verse 1"]
+          and made.songs[pasted_id]["sections"][0]["text"] == "First line\nSecond line",
+          "the pasted song's words are clean, with the tab block out of them")
+    made.change({"command": "slide.edit", "songId": pasted_id, "section": 0, "piece": 0, "text": "First LINE"})
+    made.change({"command": "song.save", "song": {"id": pasted_id, "text": made.song(pasted_id)["text"]}})
+    check(made.songs[pasted_id]["source"] == pasted, "edits to a pasted song keep its source exactly")
+    check(P.Presenter(Path(tmp) / "tabs", None).songs[pasted_id]["source"] == pasted, "a pasted song's source is kept after a restart")
+    plain_id = made.change({"command": "song.save", "song": {"text": "Plain New\n\nVerse 1\njust words\n"}})["made"]
+    check("source" not in made.songs[plain_id], "a new song made from plain text gets no source")
+    made.change({"command": "song.save", "song": {"text": "Plain Two\n\nVerse 1\njust words\n", "source": "sneaky"}})
+    check("source" not in [s for s in made.songs.values() if s["title"] == "Plain Two"][0],
+          "a page-sent source on a new save is not trusted")
+
+    # a tab block in the words of a song that already exists is refused before any write, whether
+    # the song has a source or not; ordinary edits keep working and keep the source
+    disk = (Path(tmp) / "tabs" / "songs.json").read_bytes()
+    pasted_text = "{title: Tab Song}\n{sov}\nNew words\n{sot}\ne|--9--|\n{eot}\n"
+    check(refused(lambda: made.change({"command": "song.save", "song": {"id": song_id, "text": pasted_text}}), "tab block"),
+          "saving a tab block into an imported song is refused")
+    check(refused(lambda: made.change({"command": "song.save", "song": {"id": plain_id, "text": pasted_text}}), "tab block"),
+          "saving a tab block into a song with no source is refused too")
+    check(len(made.songs) == 4 and (Path(tmp) / "tabs" / "songs.json").read_bytes() == disk,
+          "and the refused saves change nothing in the library")
+    check(refused(lambda: made.change({"command": "song.save", "song": {"id": song_id, "text": "{title: " + made.songs[song_id]["title"] + "}\n{sot\nbroken\n"}}), "whole directive"),
+          "a broken tab block in a save is refused before anything is written")
+    check((Path(tmp) / "tabs" / "songs.json").read_bytes() == disk, "and that save changed nothing either")
+    made.change({"command": "song.save", "song": {"id": plain_id, "text": "Plain Edited\n\nVerse 1\nplain words, no braces to speak of\n"}})
+    check("source" not in made.songs[plain_id] and made.songs[plain_id]["title"] == "Plain Edited",
+          "a plain edit of a song with no source still works and invents none")
+    made.change({"command": "song.save", "song": {"id": song_id, "text": made.song(song_id)["text"]}})
+    check(made.songs[song_id]["source"] == tabbed, "a tab-free editor save of an imported song keeps its source")
+
+    # every decision runs on the one normalized form parse_song reads, so a marker hidden behind any
+    # kind of line break, or a leading mark, is seen the same way — and the source kept is the text
+    # exactly as it was submitted
+    ls = "\u2028"
+    spaced = "Some words" + ls + "{start_of_tab}" + ls + "e|--0--|" + ls + "{end_of_tab}" + ls + "More words"
+    spaced_id = made.change({"command": "song.save", "song": {"text": spaced}})["made"]
+    check(made.songs[spaced_id]["source"] == spaced, "a new song whose lines all break on U+2028 keeps its exact submitted source")
+    check("e|--0--|" not in json.dumps(made.songs[spaced_id]["sections"]), "and its tab block is out of the words")
+    bom = "\ufeff{title: BOM Song}\n{sov}\nWords\n"
+    bom_id = made.change({"command": "song.save", "song": {"text": bom}})["made"]
+    check(made.songs[bom_id]["source"] == bom, "a leading mark is kept in the source exactly as submitted")
+    disk = (Path(tmp) / "tabs" / "songs.json").read_bytes()
+    check(refused(lambda: made.change({"command": "song.save", "song": {"id": song_id, "text": "words" + ls + "{sot}\ne|x|\n{eot}\nmore"}}), "tab block"),
+          "a tab marker hidden behind a U+2028 break is refused for an existing song too")
+    check(refused(lambda: made.change({"command": "song.save", "song": {"id": plain_id, "text": "\ufeff{sot}\ne|y|\n{eot}\nmore words"}}), "tab block"),
+          "and one hidden behind a leading mark is refused as well")
+    check((Path(tmp) / "tabs" / "songs.json").read_bytes() == disk, "neither of those refusals changed the library")
+    hidden = made.change({"command": "song.save", "song": {"id": plain_id, "text": "Plain Third\n\nVerse 1\nsingers" + ls + " sing {sot praise\n"}})["made"]
+    check(hidden == plain_id and "source" not in made.songs[plain_id]
+          and "{sot praise" in made.songs[plain_id]["sections"][0]["text"],
+          "a brace phrase behind a U+2028 break in plain words stays plain, with no source invented")
+
+
 def main():
     words()
     propresenter_files()
@@ -1482,6 +1727,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         song_editing(tmp)
     with tempfile.TemporaryDirectory() as tmp:
+        chordpro_tabs(tmp)
+    with tempfile.TemporaryDirectory() as tmp:
+        replace_powerpoint(tmp)
         through_spine(tmp)
     print(f"\n{len(failures)} failed" if failures else "\nAll presenter checks passed.")
     return 1 if failures else 0
