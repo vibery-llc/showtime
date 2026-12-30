@@ -64,3 +64,20 @@ test('mobile Rundown shows the audience preview after jumps and output changes',
     await expect(page.getByRole('status')).toBeInViewport({ ratio: 0.95, timeout: 1500 });
   }
 });
+
+test('landscape phones keep the Rundown preview above the controls', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto('/iframe.html?id=presenter-concepts--rundown&viewMode=story');
+  for (const name of ['Next', 'Clear']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('status')).toBeInViewport({ ratio: 0.95, timeout: 1500 });
+  }
+});
+
+test('short desktop Rundown keeps Closing and its output visible together', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('/iframe.html?id=presenter-concepts--rundown&viewMode=story');
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Show Closing' })).toBeInViewport({ ratio: 0.95, timeout: 1500 });
+  await expect(page.getByRole('status')).toBeInViewport({ ratio: 0.95 });
+});

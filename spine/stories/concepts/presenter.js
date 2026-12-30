@@ -105,7 +105,7 @@ export function presenter(view) {
       cleared = false;
     }
     draw();
-    const stacked = view === 'Rundown' && window.matchMedia('(max-width: 900px)').matches;
+    const stacked = view === 'Rundown' && getComputedStyle(main.querySelector('aside')).order === '1';
     const selected = main.querySelector('[aria-current=true]');
     if (cue !== undefined && !stacked) selected.focus({ preventScroll: true });
     if (button.disabled || (stacked && cue !== undefined)) {
@@ -116,7 +116,7 @@ export function presenter(view) {
     }
     // The stacked running order sits below the preview. Keep the output visible.
     if (layout || stacked) main.scrollTop = 0;
-    if (view === 'Storyboard' && cue === undefined) selected.scrollIntoView({ block: 'nearest' });
+    if (selected && !stacked) selected.scrollIntoView({ block: 'nearest' });
   };
   draw();
   return root;

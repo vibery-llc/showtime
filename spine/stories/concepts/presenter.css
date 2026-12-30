@@ -185,3 +185,35 @@
   .presenter-demo.focus main { padding: 32px 8px 74px; }
   .presenter-demo.focus [role=status] { font-size: 9vw; }
 }
+
+/* Short windows need the cue and its preview beside each other. */
+@media (min-width: 540px) and (max-height: 570px) {
+  .presenter-demo header { display: flex; justify-content: space-between; padding: 6px 12px; }
+  .presenter-demo header strong { display: none; }
+  .presenter-demo nav { width: auto; }
+  .presenter-demo nav button { padding: 6px 8px; }
+  .presenter-demo footer { flex-wrap: nowrap; gap: 6px; padding: 6px 10px; }
+  .presenter-demo footer button, .presenter-demo footer [data-action=next] {
+    flex: none; min-height: 42px; min-width: 0; font-size: 14px; padding: 0 10px; gap: 4px;
+  }
+  .presenter-demo .position { order: 0; font-size: 13px; margin: auto; width: auto; }
+  .presenter-demo .position :is(svg,span) { display: none; }
+  .presenter-demo.rundown main { grid-template-columns: 1fr; }
+  .presenter-demo.rundown aside { order: 1; }
+  .presenter-demo.rundown article {
+    display: grid; width: 100%; grid-template-columns: min(60%, calc(177svh - 305px)) 1fr;
+    gap: 10px 18px; padding: 8px 16px;
+  }
+  .presenter-demo.rundown .screenlabel { grid-column: 1/-1; margin: 0; }
+  .presenter-demo.rundown .peek { display: block; margin: auto 0; }
+  .presenter-demo.rundown .peek p { font-size: 16px; margin-top: 6px; }
+  .presenter-demo.rundown .slide { font-size: clamp(14px, 5svh, 22px); }
+  .presenter-demo.focus main { padding: 12px; }
+  .presenter-demo.focus [role=status] { font-size: 10svh; margin: 12px 0; }
+  .presenter-demo.focus .peek::before { display: none; }
+  .presenter-demo.focus .peek p { font-size: 16px; margin-top: 4px; }
+}
+@media (min-width: 901px) and (min-height: 571px) {
+  .presenter-demo.rundown main { grid-template-rows: minmax(0, 1fr); }
+  .presenter-demo.rundown aside { overflow: auto; }
+}
