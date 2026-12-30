@@ -198,7 +198,25 @@
   #takeHint { font-size:13px }
   aside#right { padding:16px; gap:16px }
   #right > * { flex:none }
-  #livebox { display:flex; flex-direction:column; gap:10px }
+  #monitors { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+  #livebox, #confidencebox { display:flex; flex-direction:column; gap:6px }
+  #confidencebox h2 { flex:1; color:var(--next) }
+  #confidencebox .monitor { border-color:#49648a }
+  #monitors button { font-size:13px; padding:4px 8px }
+  @media (min-width:901px) and (max-height:800px) {
+    aside#right { gap:10px; padding:12px }
+    #monitors .monitor { max-width:40vh; align-self:center }
+    #livelabel { font-size:13px }
+  }
+  main.enlarged { display:block; overflow:auto }
+  main.enlarged #center, main.enlarged #left { display:none }
+  main.enlarged #right { min-height:100%; align-items:center; border:0 }
+  main.enlarged #monitors { width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+  main.enlarged #monitors .monitor { max-width:none }
+  main.enlarged #right > :not(#monitors) { width:min(100%,580px) }
+  @media (max-width:760px) {
+    main.enlarged #monitors { grid-template-columns:minmax(0,1fr) }
+  }
   #livelabel { order:1; margin:0 }
   #livebox .monitor { border-color:var(--line) }
   #livebox.active .monitor { border-color:var(--live) }
@@ -319,16 +337,21 @@
     <div id="takeHint" class="hint">Browse the rundown freely. Choose a slide to put it on screen.</div>
   </section>
   <aside id="right">
+    <div id="monitors">
     <div id="livebox"><div class="row"><h2>On screen</h2>
       <button id="locate" hidden title="Select the current slide without changing output">Find in grid</button>
     </div><div id="livelabel"></div><div class="monitor"><iframe id="liveframe" title="Audience screen" tabindex="-1"></iframe></div></div>
-    <div id="nextbox"><h2>Up next <span id="nextlabel"></span></h2><div id="nexttext"></div></div>
+    <div id="confidencebox"><div class="row"><h2>Confidence</h2>
+      <button id="zoomMonitors" aria-controls="monitors" aria-expanded="false" aria-label="Enlarge monitors">Enlarge ↗</button>
+    </div><div class="monitor"><iframe id="stageframe" title="Confidence monitor" tabindex="-1"></iframe></div></div>
+    </div>
     <div class="big"><button id="back2">◀ Previous</button><button id="next2" class="primary">Next ▶</button></div>
     <div class="clears">
       <button id="clearall" title="Clear everything (F1 or the . key)">Clear all<kbd>F1</kbd></button>
       <button id="clearslide" title="Clear the words or the slide (F2)">Clear slide<kbd>F2</kbd></button>
       <button id="clearmedia" title="Clear the background or video (F3)">Clear media<kbd>F3</kbd></button>
     </div>
+    <div id="nextbox"><h2>Up next <span id="nextlabel"></span></h2><div id="nexttext"></div></div>
     <details id="production"><summary>Production tools</summary>
     <div>
       <h2>Message to the stage</h2>
