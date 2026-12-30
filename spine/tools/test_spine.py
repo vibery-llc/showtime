@@ -121,7 +121,22 @@ class Spine:
         return self.process.returncode
 
 
+def check_tally(tmp):
+    obs = Obs()
+    obs.program = "Worship"
+    spine = Spine(tmp, "tally", obs, mixer_file={"follow": {"auto": False}})
+    def visible():
+        report = spine.health()
+        return (report.get("follow") or {}).get("worshipOnAir")
+    check(until(lambda: visible() is True, wait=7), "enabled nested camera has tally with automatic following off")
+    obs.add_cameras("Worship", [CAMS])
+    check(until(lambda: visible() is False, wait=7), "hiding the camera scene clears tally without a Program change")
+    spine.stop()
+    obs.stop()
+
+
 def main(tmp):
+    check_tally(tmp)
     obs = Obs()
     spine = Spine(tmp, "one", obs)
 

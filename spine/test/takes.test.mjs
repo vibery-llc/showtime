@@ -101,3 +101,19 @@ test("a camera's call name said with a camera word suggests it", () => {
   const found = Takes.suggest("let's get the preacher shot up", named).filter((s) => s.action === "camera");
   assert.equal(found[0].target, "Cam 2 - Pulpit (PTZ)");
 });
+
+test("a spoken scene name outranks similarly named camera sources without a wake word", () => {
+  const ctx = { ...context, scenes: ["Desk View - Mac"], cameras: [{name: "Mac - Desk View"}, {name:"iPhone Desk View"}],
+    calls: [{ kind:"scene", name:"Desk View - Mac", call:"Desk View", say:[] }] };
+  for (const line of ["Go to Desk View.", "Scene, desk view", "Desk View"]) {
+    const suggestions = Takes.suggest(line, ctx);
+    assert.deepEqual(suggestions.map(s => [s.action,s.target]), [["scene", "Desk View - Mac"]]);
+    assert.equal(Takes.command(line, ctx), null);
+  }
+});
+
+test("a bare scene name still offers the next rundown item on the same scene", () => {
+  const next = { itemId: "news", title: "Announcements" };
+  const suggestions = Takes.suggest("Announcements", { next, scenes: ["Announcements"], live: "Announcements" });
+  assert.equal(suggestions[0]?.action, "rundown.next");
+});

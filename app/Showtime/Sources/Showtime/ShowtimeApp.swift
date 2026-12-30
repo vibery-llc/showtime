@@ -117,8 +117,45 @@ final class Spine: ObservableObject {
         let up = obs?["connected"] as? Bool ?? false
         obsUp = up
         obsLine = up ? "OBS Program · \((obs?["live"] as? String) ?? "?")" : "OBS is not answering"
+        let follow = json["follow"] as? [String: Any]
+        let capture = follow?["mixer"] as? [String: Any]
+        let device = capture?["device"] as? String ?? ""
+        let saved = (try? Data(contentsOf: Self.mixerFile))
+            .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?["device"]
+        mixerDevice = saved ?? device
         problems = (json["problems"] as? [String]) ?? []
+        guard mixerDevice == device else {
+            mixerStatus = "Waiting for Levels to switch inputs…"
+            return
+        }
+        switch capture?["state"] as? String {
+        case "listening": mixerStatus = "Receiving " + String(capture?["count"] as? Int ?? 0) + " channels"
+        case "no-device": mixerStatus = "Choose an input to see channel levels."
+        case "no-mixer": mixerStatus = "No audio received. Check the connection and microphone permission."
+        case "no-ffmpeg": mixerStatus = "Audio capture requires ffmpeg on this Mac."
+        case "starting": mixerStatus = "Connecting…"
+        default: mixerStatus = "Mixer unavailable"
+        }
     }
+
+    @Published private(set) var mixerDevice = ""
+    @Published private(set) var mixerStatus = "Checking mixer…"
+    @Published private(set) var mixerError: String?
+
+    static var mixerFile: URL { tokenFile.deletingLastPathComponent().appendingPathComponent("mixer-input.json") }
+
+    func chooseMixer(_ name: String) {
+        do {
+            let data = try JSONEncoder().encode(["device": name])
+            try data.write(to: Self.mixerFile, options: .atomic)
+            mixerError = nil
+            mixerDevice = name
+            mixerStatus = "Applying mixer choice…"
+        } catch {
+            mixerError = "Could not save the mixer choice. " + error.localizedDescription
+        }
+    }
+
     @Published private(set) var listenFrom: String? = UserDefaults.standard.string(forKey: AudioInputs.chosenKey)
     @Published private(set) var channel = UserDefaults.standard.integer(forKey: Listener.channelKey)
     var channelCount: Int { inputs.first { $0.uid == listenFrom }?.channels ?? 2 }

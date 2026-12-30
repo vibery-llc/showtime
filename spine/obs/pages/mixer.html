@@ -203,7 +203,7 @@
     var name = capture.device ? ' "' + capture.device + '"' : '';
     if (capture.state === 'listening') return 'Hearing ' + capture.count + (capture.count === 1 ? ' channel' : ' channels') + ' from the mixer' + name + '.';
     if (capture.state === 'no-ffmpeg') return 'ffmpeg is not installed on the computer, so the mixer cannot be heard. Install ffmpeg. It is looked for again every few seconds.';
-    if (capture.state === 'no-device') return 'No mixer is named yet. On the computer, put its name under mixer.device in obs/pages/media/mixer.json, then start tools/mixer.py again.';
+    if (capture.state === 'no-device') return 'No mixer selected. In SHOWTIME on this Mac, open Mac settings → Mixer input. Choose your console to see its levels.';
     if (capture.state === 'no-mixer') return 'The mixer' + name + ' was not found, or another program is using it. Plug it in. It is tried again every few seconds.';
     if (capture.state === 'unsupported') return 'Hearing the mixer works on macOS only so far, so no channel is shown.';
     return 'Starting to listen to the mixer' + name + '.';
