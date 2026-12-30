@@ -204,8 +204,12 @@
     return ask('GET', '/api/rundown').then(function (a) {
       if (a.status === 401) return note('The pairing token was refused. Open the address the spine prints.');
       if (a.status !== 200) return;
+      var priorStudio = obs && obs.studio;
       rd = a.data; obs = a.data.obs || null;
-      drawRun(); drawMonitors(); drawScenes();
+      drawRun(); drawMonitors();
+      // Suggested scenes have their own Take buttons. Cancel those gestures too.
+      if (priorStudio !== (obs && obs.studio)) drawSuggestions();
+      else drawScenes();
     }).catch(function () { obs = null; drawHealth(); });
   }
   function pollHealth() {

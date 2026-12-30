@@ -294,3 +294,29 @@ test("holding Enter cannot confirm Next or trigger another action", async ({ pag
   await expect(page.locator("#next")).toHaveAttribute("data-armed", "true", { timeout: 500 });
   await expect(page.locator("#now")).toHaveText("Not started");
 });
+
+test("a held suggestion cannot turn into a Program cut", async ({ page }) => {
+  let studio = true;
+  await page.route("**/api/rundown", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.obs.studio = studio;
+    await route.fulfill({ response, json });
+  });
+  await page.goto(await start(false));
+  await expect(page.locator("#scenenote")).toContainText("click for Preview");
+  await page.evaluate(() => {
+    (window as any).Takes.timing = () => [
+      { key: "scene:Closing", action: "scene", target: "Closing", label: "Closing", weight: 1 },
+    ];
+  });
+  const go = page.locator("#suggestions .go").first();
+  await go.waitFor({ timeout: 10000 });
+  await go.focus();
+  await page.keyboard.down("Space");
+  studio = false;
+  await expect(page.locator("#scenenote")).toContainText("directly to Program");
+  await page.keyboard.up("Space");
+  await page.waitForResponse("**/api/rundown");
+  await expect(page.locator("#pg .name")).not.toHaveText("Closing", { timeout: 1000 });
+});
