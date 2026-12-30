@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vibery:SHOWTIME</title>
+<meta name="description" content="SHOWTIME helps church volunteers run slides, lighting cues and OBS from a Mac using a Planning Center plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;
+  --bg:#0f1620;--band:#131d2a;--surface:#172230;--raised:#1f2d3f;--line:#3a4f69;
+  --ink:#f6efe0;--soft:#c3cadb;--muted:#a9b4c2;
+  --live:#e0474c;--preview:#3fae6a;--warn:#f5b83d;--fault:#ff8a5c;--ok:#6cb6f5;
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--sans);overflow-x:clip}
+a{color:var(--ink)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ok);outline-offset:3px;border-radius:6px}
+img{max-width:100%}
+h1,h2,h3{margin:0;line-height:1.08;font-weight:800}
+h1{font-size:clamp(36px,5.2vw,56px);letter-spacing:-.02em}
+h2{font-size:clamp(30px,3.8vw,44px);letter-spacing:-.01em}
+h3{font-size:20px;line-height:1.25}
+p{margin:0}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(40px,6vw,88px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.lede{font-size:clamp(18px,1.6vw,21px);color:var(--soft);max-width:36em}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:12px;font-weight:700;text-decoration:none;border:1px solid var(--line)}
+.btn.main{background:var(--live);border-color:var(--live);color:#fff}
+.btn.alt{background:var(--raised)}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid #ffffff14}
+nav .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:12px max(5vw,16px)}
+.logo{font-weight:800;font-size:19px;text-decoration:none;margin-right:auto}
+.logo span{color:var(--muted);font-weight:500}
+nav a.l{color:var(--soft);text-decoration:none;font-weight:600;font-size:15px;padding:8px 2px}
+nav a.l:hover{color:var(--ink)}
+@media(max-width:760px){nav a.l.hide{display:none}nav .wrap{gap:10px}}
+@media(max-width:480px){nav a[href="#alpha"]{display:none}}
+@media(max-width:350px){nav a[href^="https:"]{display:none}}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:center}
+.hero .copy{display:grid;gap:22px}
+.hero .ctas{display:flex;gap:12px;flex-wrap:wrap}
+.hero .where{color:var(--muted);font-size:15px}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+
+/* the app mock */
+.app{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px #00000080,0 0 0 1px #00000040;overflow:hidden}
+.app .top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:#141e2b;flex-wrap:wrap}
+.dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:#3b4a5e}
+.app .name{font-weight:800;font-size:14px}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tabs b{font-size:13px;font-weight:600;padding:4px 10px;border-radius:8px;color:var(--muted)}
+.tabs b.on{background:var(--raised);color:var(--ink)}
+.lamps{margin-left:auto;display:flex;gap:12px;font-size:12px;color:var(--muted)}
+.lamps span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:1px}
+.panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:16px}
+.pane{display:grid;gap:8px}
+.pane .lab{font-size:13px;font-weight:700;color:var(--muted)}
+.pane .lab.live{color:var(--live)}
+.slide{aspect-ratio:16/9;border-radius:10px;background:radial-gradient(120% 90% at 30% 20%,#2c4366,#0c1420 70%);display:grid;place-items:center;text-align:center;padding:6%;font-weight:700;font-size:clamp(11px,1.25vw,16px);line-height:1.35;color:#fff;text-shadow:0 2px 8px #000a}
+.slide.live{outline:3px solid var(--live);outline-offset:2px}
+.slide.next{outline:2px dashed var(--line);outline-offset:2px;opacity:.85}
+.go{margin:0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.go .press{background:var(--raised);border:1px solid #7f93ad;border-radius:12px;padding:12px 18px;font-weight:800;font-size:15px}
+.go .said{font-size:13px;color:var(--preview);font-weight:600}
+.go .said::before{content:"✓ ";}
+.svc{margin-top:16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);background:#141e2b;font-size:13px;color:var(--soft)}
+.svc b{color:var(--ink)}
+.svc .bar{flex:1 1 120px;height:6px;border-radius:3px;background:#2a3a50;overflow:hidden}
+.svc .bar i{display:block;height:100%;width:62%;background:var(--soft)}
+.sample{margin-top:10px;font-size:13px;color:var(--muted);text-align:right}
+@media(max-width:520px){.panes{grid-template-columns:minmax(0,1fr)}.tabs{display:none}}
+
+/* jobs */
+.alt-band{background:var(--band)}
+.head{display:grid;gap:14px;margin-bottom:clamp(28px,4vw,48px);max-width:46em}
+.jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:clamp(20px,3vw,36px)}
+.job{display:grid;gap:10px;align-content:start;padding-top:18px;border-top:2px solid var(--line)}
+.job p{color:var(--soft)}
+.job .tag{font-size:14px;font-weight:700}
+.tag.ship{color:var(--preview)}.tag.now{color:var(--warn)}.tag.next{color:var(--ok)}
+
+/* rules */
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0;border-top:1px solid var(--line)}
+.rule{display:grid;gap:8px;padding:24px 24px 24px 0;border-bottom:1px solid var(--line)}
+.rule p{color:var(--soft)}
+.big-rule{background:var(--live);color:#fff;border-radius:18px;padding:clamp(24px,4vw,44px);margin-bottom:clamp(28px,4vw,44px);display:grid;gap:12px}
+.big-rule h3{font-size:clamp(24px,2.8vw,34px);line-height:1.15}
+.big-rule p{max-width:46em;color:#ffe9e6}
+
+/* pilot steps */
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin-bottom:clamp(36px,5vw,64px);position:relative}
+.step{display:grid;gap:6px;padding:28px 16px 0 0;position:relative;border-top:4px solid var(--line)}
+.step::before{content:"";position:absolute;top:-12px;left:0;width:20px;height:20px;border-radius:50%;background:var(--bg);border:4px solid var(--line)}
+.step.done{border-top-color:var(--preview)}.step.done::before{background:var(--preview);border-color:var(--preview)}
+.step.now::before{border-color:var(--warn);background:var(--warn)}
+.step .when{font-size:14px;font-weight:700;color:var(--muted)}
+.step p{font-size:15px;color:var(--soft)}
+@media(max-width:820px){.steps{grid-template-columns:minmax(0,1fr)}.step{border-top:0;border-left:4px solid var(--line);padding:0 0 24px 26px}.step::before{top:0;left:-12px}.step.done{border-left-color:var(--preview)}}
+
+/* roadmap */
+.feed{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:14px 18px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:24px;font-size:15px}
+.feed .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+.feed.live .dot{background:var(--preview)}
+.feed .src{color:var(--muted);margin-right:auto}
+.feed a{color:var(--ok);font-weight:600;text-decoration:none;padding:8px 0}
+.ms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(16px,2.5vw,24px);align-items:start}
+.m{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:grid;gap:12px}
+.m .top{display:flex;gap:10px;font-size:14px;font-weight:700}
+.m .top .due{margin-left:auto;color:var(--muted);font-weight:500}
+.m.closed .state{color:var(--preview)}.m.now .state{color:var(--warn)}.m.planned .state{color:var(--ok)}
+.m p{font-size:15px;color:var(--soft)}
+.bar{height:8px;border-radius:4px;background:#263649;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok)}
+.m.closed .bar i{background:var(--preview)}.m.now .bar i{background:var(--warn)}
+.m .count{font-size:14px;color:var(--muted)}
+.m ul{list-style:none;margin:0;padding:0}
+.m li{display:flex;align-items:baseline;gap:10px;padding:9px 0;border-top:1px solid #263649;font-size:15px}
+.m li .st{flex:none;width:18px;font-weight:700;color:var(--muted)}
+.m li.done .st{color:var(--preview)}.m li.done .t{color:var(--soft)}
+.m li .t{flex:1 1 auto;min-width:0}
+.m li .k{flex:none;font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid var(--line);color:var(--muted)}
+.m li .k.bug{border-color:var(--fault);color:var(--fault)}
+.m li .n{flex:none;font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--muted)}
+.note{margin-top:18px;font-size:14px;color:var(--muted)}
+
+/* alpha */
+.alpha{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+@media(max-width:820px){.alpha{grid-template-columns:minmax(0,1fr)}}
+.alpha ul{margin:0;padding-left:1.2em;display:grid;gap:8px;color:var(--soft)}
+.ask{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;display:grid;gap:14px}
+.ask p{color:var(--soft)}
+footer{border-top:1px solid #ffffff14;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#top">vibery<span>:</span>SHOWTIME</a>
+    <a class="l hide" href="#jobs">What it does</a>
+    <a class="l hide" href="#rules">Design principles</a>
+    <a class="l" href="#roadmap">Roadmap</a>
+    <a class="l" href="https://github.com/vibery-llc/showtime">GitHub</a>
+    <a class="l" href="#alpha">Alpha plans</a>
+  </div>
+</nav>
+
+<header class="band" id="top">
+  <div class="wrap hero">
+    <div class="copy">
+      <h1>Run Sunday's slides and stream from one Mac.</h1>
+      <p class="lede">Bring your Planning Center service into SHOWTIME. Volunteers can follow the running order, see the current slide and prepare the next one while the production director manages OBS.</p>
+      <div class="ctas">
+        <a class="btn main" href="#alpha">Alpha plans</a>
+        <a class="btn alt" href="#roadmap">See the roadmap</a>
+      </div>
+      <p class="where">In testing alongside an existing church setup.</p>
+    </div>
+
+    <div>
+      <div class="app" role="img" aria-label="The SHOWTIME Words screen: the current lyric slide outlined in red, the next slide beside it, one Show next button, and the service order along the bottom.">
+        <div class="top">
+          <div class="dots"><i></i><i></i><i></i></div>
+          <span class="name">SHOWTIME</span>
+          <div class="tabs"><b class="on">Words</b><b>Cameras</b><b>Lights</b></div>
+          <div class="lamps"><span>Room</span><span>Hub</span></div>
+        </div>
+        <div class="panes">
+          <div class="pane">
+            <span class="lab live">On screen now</span>
+            <div class="slide live">Joy to the world, the Lord is come<br>Let earth receive her King</div>
+          </div>
+          <div class="pane">
+            <span class="lab">Next</span>
+            <div class="slide next">Let every heart prepare Him room<br>And heaven and nature sing</div>
+          </div>
+        </div>
+        <div class="go">
+          <span class="press">Show next · Verse 1b</span>
+          <span class="said">Screen confirmed</span>
+        </div>
+        <div class="svc">
+          <span><b>Joy to the World</b> · 2:40 left</span>
+          <span class="bar"><i></i></span>
+          <span>Next item: Welcome</span>
+        </div>
+      </div>
+      <p class="sample">Concept preview with a public-domain hymn</p>
+    </div>
+  </div>
+</header>
+
+<section class="band alt-band" id="jobs">
+  <div class="wrap">
+    <div class="head">
+      <h2>One app for the booth</h2>
+      <p class="lede">Most churches run a presentation app, a switcher app, a lighting app and a streaming app, each with its own way of failing. SHOWTIME brings those jobs into one place that follows the same plan.</p>
+    </div>
+    <div class="jobs" id="jobList"></div>
+  </div>
+</section>
+
+<section class="band" id="rules">
+  <div class="wrap">
+    <div class="big-rule">
+      <h3>Keep control in the room.</h3>
+      <p>Booth operators issue commands locally. The system is designed to send status, transcripts and recordings out without accepting commands from a remote dashboard.</p>
+    </div>
+    <div class="head">
+      <h2>Design principles</h2>
+    </div>
+    <div class="rules" id="ruleList"></div>
+  </div>
+</section>
+
+<section class="band alt-band" id="roadmap">
+  <div class="wrap">
+    <div class="head">
+      <h2>Roadmap</h2>
+      <p class="lede">We build SHOWTIME at a working church. A feature is tried at Wednesday rehearsal before it goes near a Sunday, and the old setup stays ready as a backup until SHOWTIME has run a service without problems.</p>
+    </div>
+
+    <div class="feed" id="feed"><span class="dot"></span><b id="feedState">Loading the roadmap from GitHub</b><span class="src">github.com/vibery-llc/showtime: each card is a milestone, each line an issue</span><a href="https://github.com/vibery-llc/showtime/issues/new?labels=bug">Report a bug</a><a href="https://github.com/vibery-llc/showtime/issues/new?labels=roadmap">Suggest a feature</a></div>
+    <div class="ms" id="ms"></div>
+    <p class="note" id="msNote">Due dates past the next Sunday are targets.</p>  </div>
+</section>
+
+<section class="band" id="alpha">
+  <div class="wrap alpha">
+    <div class="head" style="margin:0">
+      <h2>Alpha plans</h2>
+      <p class="lede">SHOWTIME is free and open source. We plan to invite a small group of churches and Mac streamers to try it and share feedback.</p>
+      <ul>
+        <li>A Mac in your booth or at your desk</li>
+        <li>Planning Center Services, if you're a church</li>
+        <li>Someone willing to try it at a rehearsal first and tell us what broke</li>
+      </ul>
+    </div>
+    <div class="ask">
+      <h3>Sign-up is coming soon</h3>
+      <p>While you wait, you can browse the source code and see what works today.</p>
+      <p><a class="btn main" href="https://github.com/vibery-llc/showtime">Explore SHOWTIME on GitHub</a></p>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span>vibery:SHOWTIME, made by Vibery for churches and streamers.</span>
+    <span>Roadmap and issues on <a href="https://github.com/vibery-llc/showtime">GitHub</a>. Connects to <a href="https://obsproject.com/">OBS Studio</a> for streaming and recording.</span>
+  </div>
+</footer>
+
+<script>
+{
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  const jobs = [
+    {t:'Words on the screens', s:'ship', st:'Built, in testing', d:'Songs, sermon slides, countdowns, announcements and lower thirds on the room screens and the stream. Pulls the service from Planning Center and opens ProPresenter files. Edit a song once and every repeat of that verse changes.'},
+    {t:'Stage display', s:'ship', st:'Built, in testing', d:'A confidence screen for the band with the current and next line, chords and key changes, and a clock.'},
+    {t:'Follow mode', s:'ship', st:'Tried on a Sunday', d:'SHOWTIME follows the slides your current presentation app is showing, so your team can compare the two during a real service.'},
+    {t:'Lights in step', s:'now', st:'In the pilot', d:'Sends lighting cues with each slide over network MIDI, and keeps the connection to the lighting Mac alive so cues don\'t silently stop.'},
+    {t:'Stream and switcher watch', s:'now', st:'In the pilot', d:'Watches what the switcher is sending to the stream and the recorder, and speaks up only when something needs a person.'},
+    {t:'Cameras', s:'next', st:'Next', d:'Preview and take from the app, with the switcher confirming what is on air. Phones as extra cameras come later.'},
+  ];
+  document.getElementById('jobList').innerHTML = jobs.map(j =>
+    `<div class="job"><span class="tag ${j.s}">${esc(j.st)}</span><h3>${esc(j.t)}</h3><p>${esc(j.d)}</p></div>`).join('');
+
+  const rules = [
+    {t:'One job per screen', d:'A volunteer sees their own job and where we are in the service. Nothing else competes for their attention.'},
+    {t:'Live means confirmed', d:'Operators need to know whether a device confirmed a command or is still responding.'},
+    {t:'Quiet when it\'s working', d:'No wall of green lights. Status speaks up in one plain sentence when someone has to act.'},
+    {t:'Listening stays on the Mac', d:'Speech recognition runs on the Mac. A cloud service should never take over transcription without permission.'},
+    {t:'Open tech only', d:'Open protocols and formats between machines, so your setup is never locked to one vendor\'s licence.'},
+    {t:'A person can always override', d:'Voice and suggestions come in stages: push to talk first, then proposals a person accepts. Nothing acts on air on its own.'},
+  ];
+  document.getElementById('ruleList').innerHTML = rules.map(r =>
+    `<div class="rule"><h3>${esc(r.t)}</h3><p>${esc(r.d)}</p></div>`).join('');
+
+  // Roadmap: GitHub milestones and issues labelled roadmap or bug. Read live from the
+  // GitHub API; while the repo is private or rate-limited, use the snapshot that
+  // site/roadmap_snapshot.py writes next to this page.
+  const REPO = 'vibery-llc/showtime';
+  const fmt = d => d ? new Date(d).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'}) : '';
+  const getJSON = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  // Read full pages before filtering. GitHub counts pull requests in the issues endpoint.
+  async function allPages(endpoint) {
+    const rows = [];
+    for (let page = 1; ; page++) {
+      const batch = await getJSON(`${endpoint}?state=all&per_page=100&page=${page}`);
+      rows.push(...batch);
+      if (batch.length < 100) return rows;
+    }
+  }
+  async function live() {
+    const api = `https://api.github.com/repos/${REPO}`;
+    const [ms, issues] = await Promise.all([
+      allPages(`${api}/milestones`),
+      allPages(`${api}/issues`)]);
+    return {live: true, milestones: ms.map(m => ({number:m.number, title:m.title, state:m.state, due_on:m.due_on, closed_at:m.closed_at,
+        description:(m.description || '').split('\n---')[0].trim()})),
+      issues: issues.filter(i => !i.pull_request && i.milestone && i.labels.some(l => l.name === 'roadmap' || l.name === 'bug'))
+        .map(i => ({number:i.number, title:i.title, state:i.state, milestone:i.milestone.number, bug:i.labels.some(l => l.name === 'bug')}))};
+  }
+  function render(data) {
+    const order = m => [m.state === 'open' ? 1 : 0, m.due_on ? Date.parse(m.due_on) : Infinity];
+    const ms = data.milestones.slice().sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1]; });
+    const firstOpen = ms.find(m => m.state === 'open');
+    document.getElementById('ms').innerHTML = ms.map(m => {
+      const its = data.issues.filter(i => i.milestone === m.number).sort((a, b) => (a.bug - b.bug) || (a.number - b.number));
+      const done = its.filter(i => i.state === 'closed').length, bugs = its.filter(i => i.bug).length;
+      const cls = m.state === 'closed' ? 'closed' : m === firstOpen ? 'now' : 'planned';
+      const state = {closed:'Closed', now:'In progress', planned:'Planned'}[cls];
+      const due = m.state === 'closed' ? (m.closed_at ? 'Done ' + fmt(m.closed_at) : 'Closed') : m.due_on ? 'Due ' + fmt(m.due_on) : 'No date';
+      const count = its.length ? `${done} of ${its.length} closed` + (bugs ? ` · ${bugs} bug fix${bugs > 1 ? 'es' : ''}` : '') : 'Nothing filed yet';
+      const rows = its.length ? its.map(i => `<li class="${i.state === 'closed' ? 'done' : ''}"><span class="st">${i.state === 'closed' ? '✓' : '○'}</span><span class="t">${esc(i.title)}</span><span class="k ${i.bug ? 'bug' : ''}">${i.bug ? 'bug' : 'feature'}</span><span class="n">#${i.number}</span></li>`).join('')
+        : '<li><span class="t" style="color:var(--muted)">No issues filed for this milestone yet.</span></li>';
+      return `<div class="m ${cls}"><div class="top"><span class="state">${state}</span><span class="due">${esc(due)}</span></div>
+        <div><h3>${esc(m.title)}</h3><p>${esc(m.description)}</p></div>
+        <div class="bar"><i style="width:${its.length ? Math.round(100 * done / its.length) : 0}%"></i></div><span class="count">${count}</span><ul>${rows}</ul></div>`;
+    }).join('');
+    const feed = document.getElementById('feed');
+    feed.classList.toggle('live', !!data.live);
+    document.getElementById('feedState').textContent = data.live ? 'Live from GitHub' : 'Snapshot of GitHub';
+  }
+  live().catch(() => getJSON('roadmap.json')).then(render).catch(() => {
+    document.getElementById('feedState').textContent = 'The roadmap could not be loaded. See it on GitHub.';
+  });
+}
+</script>
+</body>
+</html>
