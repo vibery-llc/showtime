@@ -55,3 +55,12 @@ test('repeated keyboard advance stops at the end without clearing the screen', a
   await page.keyboard.press('Space');
   await expect(page.getByRole('status')).toContainText('See you next week');
 });
+
+test('mobile Rundown shows the audience preview after jumps and output changes', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/iframe.html?id=presenter-concepts--rundown&viewMode=story');
+  for (const name of ['Show Verse 2', 'Next', 'Clear', 'Restore']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('status')).toBeInViewport({ ratio: 0.95, timeout: 1500 });
+  }
+});

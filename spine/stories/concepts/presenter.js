@@ -105,17 +105,18 @@ export function presenter(view) {
       cleared = false;
     }
     draw();
-    if (cue !== undefined) main.querySelector('[aria-current=true]').focus({ preventScroll: true });
-    if (button.disabled) {
+    const stacked = view === 'Rundown' && window.matchMedia('(max-width: 900px)').matches;
+    const selected = main.querySelector('[aria-current=true]');
+    if (cue !== undefined && !stacked) selected.focus({ preventScroll: true });
+    if (button.disabled || (stacked && cue !== undefined)) {
       // Don't transfer repeated Space presses to a different command.
       const status = main.querySelector('[role=status]');
       status.tabIndex = -1;
       status.focus({ preventScroll: true });
     }
-    if (layout) main.scrollTop = 0;
-    if (!layout && cue === undefined) {
-      main.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
-    }
+    // The stacked running order sits below the preview. Keep the output visible.
+    if (layout || stacked) main.scrollTop = 0;
+    if (view === 'Storyboard' && cue === undefined) selected.scrollIntoView({ block: 'nearest' });
   };
   draw();
   return root;
