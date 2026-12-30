@@ -40,7 +40,7 @@ function said(child: ChildProcess, pattern: RegExp): Promise<RegExpMatchArray> {
   });
 }
 
-async function start(): Promise<{ base: string; token: string }> {
+async function start(holdHealth = false): Promise<{ base: string; token: string }> {
   folder = mkdtempSync(join(tmpdir(), "kit-status-"));
   mkdirSync(join(folder, "media"));
   const obs = spawn("python3", ["tools/fake_obs.py", "--password", PASSWORD, "--studio", "--pictures", "--streaming", "600",
@@ -66,7 +66,21 @@ async function start(): Promise<{ base: string; token: string }> {
   writeFileSync(join(folder, "media/show.json"), JSON.stringify(show));
   writeFileSync(join(folder, "feed.tmp"), JSON.stringify({ levels: [-120] }));
   renameSync(join(folder, "feed.tmp"), join(folder, "feed.json"));
-  const spine = spawn("python3", ["tools/spine.py", "--port", "0", "--no-midi", "--connection-file", join(folder, "connection.js"), "--token-file", join(folder, "media/remote.json"),
+  // Hold only the first health poll. The server still produces its own startup view.
+  const entry = holdHealth ? ["-c", `
+import sys, pathlib
+sys.path.insert(0, "tools")
+import spine
+poll = spine.Spine._looks
+def wait_for_first_reading(self):
+    while not pathlib.Path(gate).exists():
+        if self.stopping.wait(.05): return
+    poll(self)
+gate = sys.argv.pop(1)
+spine.Spine._looks = wait_for_first_reading
+sys.exit(spine.main())
+`, join(folder, "health-ready")] : ["tools/spine.py"];
+  const spine = spawn("python3", [...entry, "--port", "0", "--no-midi", "--connection-file", join(folder, "connection.js"), "--token-file", join(folder, "media/remote.json"),
     "--show-file", join(folder, "media/show.json"), "--run-file", join(folder, "run.json"),
     "--mixer-file", join(folder, "mixer.json"), "--feed-file", join(folder, "feed.json"), "--journal-file", join(folder, "journal.jsonl"), "--exit-with-stdin"], { cwd: ROOT });
   children.push(spine);
@@ -228,4 +242,19 @@ test("Status pairs equipment icons with readings and keeps checklist progress in
   await expect(page.locator("#rows")).toContainText("StreamingOn air");
   await expect(page.locator("#watched")).toBeInViewport();
   await page.screenshot({ path: PROOF + "/status-laptop.png", fullPage: true });
+});
+
+test("Status waits for its first reading before claiming readiness or an OBS failure", async ({ page }) => {
+  const { base, token } = await start(true);
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.goto(`${base}status.html#${token}`);
+  await expect(page.getByLabel("Recording is on")).toBeVisible();
+  await expect(page.locator("#checked")).toContainText("Waiting");
+  await page.screenshot({ path: PROOF + "/status-initial.png", fullPage: true });
+  await expect(page.locator("#clear")).toBeHidden({ timeout: 1000 });
+  await expect(page.locator("#rows")).not.toContainText("Not answering");
+  writeFileSync(join(folder, "health-ready"), "");
+  await expect(page.locator("#rows")).toContainText("OBSConnected", { timeout: 10000 });
+  await page.locator("#watched").click();
+  await expect(page.locator("#clear")).toBeVisible();
 });

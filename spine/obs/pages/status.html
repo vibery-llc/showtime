@@ -62,14 +62,15 @@ async function act(body) {
 }
 
 let shown = '';
-function drawNeeds(needs) {
-  const key = JSON.stringify(needs);
+function drawNeeds(needs, waiting) {
+  const key = JSON.stringify([needs, waiting]);
   if (key === shown) return; // Preserve focus while polling.
   shown = key;
   const box = $('needs');
   box.replaceChildren();
-  $('clear').hidden = needs.length > 0;
-  $('needs-title').textContent = needs.length ? 'Needs attention · ' + needs.length : 'Automated checks';
+  $('clear').hidden = waiting || needs.length > 0;
+  $('needs-title').textContent = needs.length ? 'Needs attention · ' + needs.length :
+    waiting ? 'Checking equipment…' : 'Automated checks';
   for (const need of needs) {
     const item = document.createElement('div');
     item.className = 'need ' + (need.level === 'fault' ? 'fault' : 'warn');
@@ -130,8 +131,12 @@ function drawChecks(list) {
 }
 
 function draw(view) {
-  drawNeeds(view.needs || []);
-  renderRows($('rows'), view.rows || []);
+  const waiting = !view.checkedAt;
+  drawNeeds(view.needs || [], waiting);
+  // The spine has no OBS sample until the first health check completes.
+  const rows = (view.rows || []).map(row => waiting && row.name === 'OBS' ?
+    { ...row, state: 'Checking…' } : row);
+  renderRows($('rows'), rows);
   drawChecks(view.checklist || []);
   $('checked').textContent = view.checkedAt ? 'Last check ' +
     new Date(view.checkedAt.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toLocaleTimeString([], {
