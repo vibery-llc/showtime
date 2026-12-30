@@ -81,6 +81,7 @@ remote.FILES["/obs/pages/takes.js"] = ("obs/pages/takes.js", "text/javascript; c
 # The one app: the top bar every station shares, and the Status station (tools/station.py).
 remote.FILES["/obs/pages/topbar.js"] = ("obs/pages/topbar.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; charset=utf-8")
+remote.FILES["/obs/pages/status-rows.js"] = ("obs/pages/status-rows.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.css"] = ("obs/pages/status.css", "text/css; charset=utf-8")
 remote.FILES["/obs/pages/tracks.html"] = ("obs/pages/tracks.html", "text/html; charset=utf-8")
 # The presenter (tools/presenter.py): the operator's page, and the page each screen shows.

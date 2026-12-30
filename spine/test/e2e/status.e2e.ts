@@ -40,7 +40,7 @@ function said(child: ChildProcess, pattern: RegExp): Promise<RegExpMatchArray> {
   });
 }
 
-async function start(): Promise<{ base: string; token: string }> {
+async function start(holdHealth = false): Promise<{ base: string; token: string }> {
   folder = mkdtempSync(join(tmpdir(), "kit-status-"));
   mkdirSync(join(folder, "media"));
   const obs = spawn("python3", ["tools/fake_obs.py", "--password", PASSWORD, "--studio", "--pictures", "--streaming", "600",
@@ -66,7 +66,21 @@ async function start(): Promise<{ base: string; token: string }> {
   writeFileSync(join(folder, "media/show.json"), JSON.stringify(show));
   writeFileSync(join(folder, "feed.tmp"), JSON.stringify({ levels: [-120] }));
   renameSync(join(folder, "feed.tmp"), join(folder, "feed.json"));
-  const spine = spawn("python3", ["tools/spine.py", "--port", "0", "--no-midi", "--connection-file", join(folder, "connection.js"), "--token-file", join(folder, "media/remote.json"),
+  // Hold only the first health poll. The server still produces its own startup view.
+  const entry = holdHealth ? ["-c", `
+import sys, pathlib
+sys.path.insert(0, "tools")
+import spine
+poll = spine.Spine._looks
+def wait_for_first_reading(self):
+    while not pathlib.Path(gate).exists():
+        if self.stopping.wait(.05): return
+    poll(self)
+gate = sys.argv.pop(1)
+spine.Spine._looks = wait_for_first_reading
+sys.exit(spine.main())
+`, join(folder, "health-ready")] : ["tools/spine.py"];
+  const spine = spawn("python3", [...entry, "--port", "0", "--no-midi", "--connection-file", join(folder, "connection.js"), "--token-file", join(folder, "media/remote.json"),
     "--show-file", join(folder, "media/show.json"), "--run-file", join(folder, "run.json"),
     "--mixer-file", join(folder, "mixer.json"), "--feed-file", join(folder, "feed.json"), "--journal-file", join(folder, "journal.jsonl"), "--exit-with-stdin"], { cwd: ROOT });
   children.push(spine);
@@ -202,4 +216,45 @@ test("Status asks only for what needs a person, and the top bar ties the station
 
   const journal = readFileSync(join(folder, "journal.jsonl"), "utf8");
   expect(journal).toContain('"action": "station.change"');
+});
+
+test("Status pairs equipment icons with readings and keeps checklist progress in sync at the keyboard", async ({ page }) => {
+  const { base, token } = await start();
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.goto(`${base}status.html#${token}`);
+  await expect(page.locator("#watched")).toBeVisible({ timeout: 10000 });
+  const recording = page.getByLabel("Recording is on");
+  await recording.focus();
+  await page.screenshot({ path: PROOF + "/status-pending.png" });
+  await page.keyboard.press("Space");
+  await expect(page.locator("#checks-left")).toHaveText("6 of 7 still to check today.");
+  await expect(recording).toBeFocused();
+  await expect(recording.locator("..")).toHaveClass(/done/, { timeout: 1500 });
+  const completed = page.getByRole("progressbar", { name: "Checks completed" });
+  await expect(completed).toHaveJSProperty("value", 1);
+  await expect(completed).toHaveJSProperty("max", 7);
+  await page.screenshot({ path: PROOF + "/status-complete.png" });
+  await page.keyboard.press("Space");
+  await expect(completed).toHaveJSProperty("value", 0);
+  await expect(recording.locator("..")).not.toHaveClass(/done/);
+  await expect(page.locator("#rows li svg")).toHaveCount(await page.locator("#rows li").count());
+  await expect(page.getByRole("heading", { name: "Broadcast" })).toBeVisible();
+  await expect(page.locator("#rows")).toContainText("StreamingOn air");
+  await expect(page.locator("#watched")).toBeInViewport();
+  await page.screenshot({ path: PROOF + "/status-laptop.png", fullPage: true });
+});
+
+test("Status waits for its first reading before claiming readiness or an OBS failure", async ({ page }) => {
+  const { base, token } = await start(true);
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await page.goto(`${base}status.html#${token}`);
+  await expect(page.getByLabel("Recording is on")).toBeVisible();
+  await expect(page.locator("#checked")).toContainText("Waiting");
+  await page.screenshot({ path: PROOF + "/status-initial.png", fullPage: true });
+  await expect(page.locator("#clear")).toBeHidden({ timeout: 1000 });
+  await expect(page.locator("#rows")).not.toContainText("Not answering");
+  writeFileSync(join(folder, "health-ready"), "");
+  await expect(page.locator("#rows")).toContainText("OBSConnected", { timeout: 10000 });
+  await page.locator("#watched").click();
+  await expect(page.locator("#clear")).toBeVisible();
 });
