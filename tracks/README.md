@@ -60,3 +60,16 @@ Select a song from the set folder. Stacked peaks come from each audio file on a 
 While stopped and disarmed, use the song key menu to render music in another key. Click and guide must be assigned Cue. The original files stay unchanged. Key choices apply to this load only. The independent ambient pad follows the effective key across song selections. Confirm a missing recorded key before starting the pad. Stop song leaves the pad running, Stop all cuts it. Pads are unavailable in USB and split modes.
 
 Presenter still needs the matching song, arrangement and service key. MIDI carries slide indexes only. Check the stage chart and upcoming lyrics separately before use.
+
+## CQ rehearsal patch in the Mac app
+
+Open Tracks from the SHOWTIME menu. For an isolated silent session use
+`open -n app/Showtime/build/SHOWTIME.app --args --tracks-only --simulate-usb`
+from the repository root after building the Mac app. Select a song, expand Routing, select USB multichannel, then select the simulated CQ and choose **Apply CQ patch**.
+
+- Music assigned to 15 in song.json stays on Track2 (15/16). Other assigned music starts on Track1 (7/8). Pick either pair per stem.
+- Named click and metronome cues use Perc T (6). Named guides use 19/20 with the same mono mix on each leg. Check all cue assignments in the stem mixer. A stem with both names requires manual assignment.
+- Use **Check silently** to render through the USB mixer in memory. Solo Guide to check for 19 and 20 alone, then turn solo off and repeat with Click for 6 alone.
+- The patch follows the selected interface across songs. Manual changes are per load. Reset restores the preset. Changing device or output mode clears the preset. Existing song files stay untouched.
+
+Silent checks cannot establish mixer sends. For supervised playback use the bench instructions and verify both cues are absent from Main LR and present on the intended monitor bus. No mixer control is sent. Check individual source levels at the desk.

@@ -52,6 +52,8 @@ final class Player: ObservableObject {
     let benchEnabled: Bool
     private let inspectDevice: (UInt32) -> USBDevice?
     @Published private(set) var device: USBDevice?
+    @Published private(set) var rehearsalDevice: USBDevice?
+    var cqPatch: Bool { rehearsalDevice != nil && rehearsalDevice == device }
     @Published private(set) var outputs: [Int] = []
     @Published private(set) var armed = false
     @Published private(set) var usbNotice: String?
@@ -192,7 +194,7 @@ final class Player: ObservableObject {
 
     var usbProblem: String? {
         guard let device else { return "No USB device assigned." }
-        do { try USBRoute(device: device, outputs: outputs).validate(stems.map(\.role)) }
+        do { try USBRoute(device: device, outputs: outputs, rehearsal: cqPatch).validate(stems.map(\.role)) }
         catch { return error.localizedDescription }
         guard files.allSatisfy({ $0.processingFormat.sampleRate == device.rate })
         else { return "All stems must be \(Int(device.rate)) Hz." }
@@ -204,8 +206,10 @@ final class Player: ObservableObject {
         if next != confirmedDevice { confirmedDevice = nil }
         stop()
         device = next
+        if next != rehearsalDevice { rehearsalDevice = nil }
         outputs = Array(repeating: 0, count: stems.count)
         usbNotice = nil
+        if cqPatch, let next { fillCQPatch(next); return }
         if let next, let saved = manifest?.outputs(for: next.name) {
             for (i, stem) in stems.enumerated() {
                 if let channel = saved[stem.url.lastPathComponent], next.options(stem.role).contains(channel) {
@@ -250,7 +254,7 @@ final class Player: ObservableObject {
         }
         halReport = nil
         let id = requestID
-        let route = USBRoute(device: device, outputs: outputs)
+        let route = USBRoute(device: device, outputs: outputs, rehearsal: cqPatch)
         let snapshot = stems
         preparingUSB = true
         let job = Task.detached { try USBSession(route: route, stems: snapshot) }
@@ -284,7 +288,7 @@ final class Player: ObservableObject {
         guard mode == .usb, !playing, let device else { throw USBError("No stopped USB route.") }
         playWhenReady = false
         disarm()
-        let route = USBRoute(device: device, outputs: outputs)
+        let route = USBRoute(device: device, outputs: outputs, rehearsal: cqPatch)
         let snapshot = stems
         let job = Task.detached {
             try USBSession(route: route, stems: snapshot).preview()
@@ -418,6 +422,7 @@ final class Player: ObservableObject {
         stop()
         discardGraph()
         mode = next
+        rehearsalDevice = nil
         device = nil
         usbNotice = nil
         outputs = Array(repeating: 0, count: stems.count)
@@ -695,5 +700,32 @@ final class Player: ObservableObject {
         for (node, stem) in zip(nodes, stems) {
             node.volume = stem.role == .music ? stem.gain(soloing: soloing) : 0
         }
+    }
+}
+
+extension Player {
+    func applyCQPatch() {
+        guard mode == .usb, let device, device.isCQ, device.supported, !playing else { return }
+        endLive()
+        rehearsalDevice = device
+        fillCQPatch(device)
+    }
+
+    private func fillCQPatch(_ device: USBDevice) {
+        let saved = manifest?.outputs(for: device.name)
+        outputs = stems.map { stem in
+            let ch = saved?[stem.url.lastPathComponent]
+            switch stem.role {
+            case .unassigned: return 0
+            case .music: return ch == 15 ? 15 : 7
+            case .cue:
+                let words = Set(stem.name.lowercased().split { !$0.isLetter })
+                let guide = !words.isDisjoint(with: ["guide", "guides"])
+                let click = !words.isDisjoint(with: ["click", "clicks", "metronome"])
+                if guide != click { return guide ? 19 : 6 }
+                return !guide && (ch == 6 || ch == 19) ? (ch ?? 0) : 0
+            }
+        }
+        usbNotice = nil
     }
 }

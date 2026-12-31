@@ -269,3 +269,37 @@ extension USBTests {
         }
     }
 }
+
+extension USBTests {
+    @MainActor
+    func testCQRehearsalThroughPlayer() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var urls = try Demo.write(to: dir, rate: 48000)
+        let guide = dir.appendingPathComponent("91 Guide.wav")
+        try FileManager.default.copyItem(at: urls[3], to: guide)
+        urls.append(guide)
+        let player = Player(offlineOnly: true)
+        try player.load(urls)
+        for i in 0..<3 { player.assign(.music, to: i) }
+        player.setMode(.usb)
+        player.selectUSB(device())
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [7,7,7,6,19])
+        player.mapUSB(15, to: 1)
+        XCTAssertNil(player.usbProblem)
+        let peaks = try await player.previewUSB()
+        XCTAssertEqual(peaks.indices.filter { peaks[$0] > 0 }.map { $0 + 1 }, [6,7,8,15,16,19,20])
+        player.toggleSolo(4)
+        let isolated = try await player.previewUSB()
+        XCTAssertEqual(isolated.indices.filter { isolated[$0] > 0 }, [18,19])
+        XCTAssertEqual(isolated[18], isolated[19])
+        player.mapUSB(19, to: 0)
+        XCTAssertNotNil(player.usbProblem)
+        player.selectUSB(device("Other"))
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [0,0,0,0,0])
+        XCTAssertFalse(player.armed)
+    }
+}

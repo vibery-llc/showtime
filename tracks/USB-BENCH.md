@@ -15,7 +15,7 @@ Load demo, choose USB multichannel and select Simulation only. Assign the three 
 
 **The old attenuation is gone. The same slider position can now be 40 dB louder.** USB sums each channel at its selected gains, then hard-clamps samples at −5 dBFS. This is a sample ceiling, not a true-peak limiter or a safe listening level. Reduce the mix below the ceiling to avoid distortion.
 
-Read the actual mixer first. Use [Allen & Heath's downstream table](https://support.allen-heath.com/hc/en-gb/articles/31464715078929-CQ-USB-B-Routing) for the CQ-18T only. Outputs 1–16 correspond to numbered input strips, 17/18 to ST1, 19/20 to USB, 21/22 are unavailable, and 23/24 to BT over USB. Tracks restricts mono cues to 1–16 on this model. This table says nothing about active sources, links, levels or sends. Other supported interfaces show numbers only.
+Read the actual mixer first. Use [Allen & Heath's downstream table](https://support.allen-heath.com/hc/en-gb/articles/31464715078929-CQ-USB-B-Routing) for the CQ-18T only. Outputs 1–16 correspond to numbered input strips, 17/18 to ST1, 19/20 to USB, 21/22 are unavailable, and 23/24 to BT over USB. Custom routes reserve 15/16 for music. The CQ rehearsal patch sends click to 6 and copies the mono guide to 19 and 20. This table says nothing about active sources, links, levels or sends. Other supported interfaces show numbers only.
 
 | Signal | USB output(s) chosen onsite | Actual return and source | Verified destination |
 |---|---|---|---|

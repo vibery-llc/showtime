@@ -57,7 +57,8 @@ TRSession *tr_create(uint32_t device, uint32_t stream, uint32_t channels, double
 bool tr_add(TRSession *s, uint32_t index, const float *stereo, uint32_t frames, uint32_t left, uint32_t right, bool cue) {
     if (!s || s->fault) return false;
     if (index >= s->count || !stereo || !frames || s->token ||
-        left >= s->channels || right >= s->channels || cue != (left == right)) goto fail;
+        left >= s->channels || right >= s->channels || (!cue && left == right) ||
+        (cue && left != right && !(s->channels == 24 && left == 18 && right == 19))) goto fail;
     for (uint32_t i = 0; i < s->count; i++) {
         Stem *other = &s->stems[i];
         if (!other->samples || cue == other->cue) continue;
@@ -115,7 +116,9 @@ static void mixSpan(TRSession *s, float *out, uint32_t pos, uint32_t n) {
         for (uint32_t j = 0; j < limit; j++, src += 2) {
             float *dst = out + (size_t)j * s->channels;
             if (stem->cue) {
-                dst[stem->left] += (src[0] + src[1]) * 0.5f * gain;
+                float mono = (src[0] + src[1]) * 0.5f * gain;
+                dst[stem->left] += mono;
+                if (stem->right != stem->left) dst[stem->right] += mono;
             } else {
                 dst[stem->left] += src[0] * gain;
                 dst[stem->right] += src[1] * gain;

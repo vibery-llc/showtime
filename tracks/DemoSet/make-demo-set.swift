@@ -370,7 +370,12 @@ for song in [prelude(), amazingGrace(), doxology()] {
         // music parts sum on one stereo pair under Tracks' −5 dBFS USB ceiling: keep the full mix near −9 dBFS
         try write(track, to: folder.appendingPathComponent(name + ".wav"), stereo: !cue, gain: cue ? 1 : 0.45)
         roles[name + ".wav"] = cue ? "cue" : "music"
-        usb[name + ".wav"] = cue ? 16 : 19
+        switch name {
+        case "90 Click": usb[name + ".wav"] = 6
+        case "91 Guide": usb[name + ".wav"] = 19
+        case "02 Bass", "03 Drums": usb[name + ".wav"] = 15
+        default: if !cue { usb[name + ".wav"] = 7 }
+        }
     }
     let manifest: [String: Any] = [
         "title": song.title, "key": song.key, "bpm": song.bpm, "meter": "\(song.beats)/4",

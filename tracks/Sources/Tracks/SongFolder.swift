@@ -4,7 +4,7 @@ import Foundation
 //
 //   { "title": "Amazing Grace", "bpm": 76, "key": "G",
 //     "stems": { "01 Keys.wav": "music", "90 Click.wav": "cue" },
-//     "usb": { "CQ18T": { "01 Keys.wav": 19, "90 Click.wav": 16 } },
+//     "usb": { "CQ18T": { "01 Keys.wav": 7, "90 Click.wav": 6 } },
 //     "markers": [ { "at": 14.2, "label": "Verse 1" }, { "at": 13.0, "label": "Slide 2", "slide": 1 } ] }
 //
 // Roles in song.json are the operator's saved assignment. A file whose name marks it as a cue

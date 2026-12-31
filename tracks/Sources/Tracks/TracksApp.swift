@@ -22,7 +22,7 @@ private let launchSet: URL? = {
     return UserDefaults.standard.string(forKey: "setPath").map { URL(fileURLWithPath: $0) }
 }()
 private let simulation = USBDevice(id: 9999, uid: "simulation", stream: 9998,
-    name: "Simulation only", manufacturer: "SHOWTIME", channels: 24, rate: 48000)
+    name: "CQ18T - Audio", manufacturer: "Allen&Heath Ltd", channels: 24, rate: 48000)
 
 struct Mixer: View {
     @StateObject private var player: Player
@@ -130,7 +130,9 @@ struct Mixer: View {
             clearDemo()
             if player.mode == .usb {
                 refresh()
-                if let saved = fresh.manifest?.usb?.keys,
+                if let prior = player.rehearsalDevice, devices.contains(prior) {
+                    player.selectUSB(prior)
+                } else if let saved = fresh.manifest?.usb?.keys,
                    let match = devices.first(where: { d in saved.contains { d.name.localizedCaseInsensitiveContains($0) } }) {
                     player.selectUSB(match)
                 }
@@ -361,7 +363,7 @@ struct Mixer: View {
                     Text(devices.isEmpty ? "No supported USB interface" : "Select USB interface…")
                         .tag(nil as USBDevice?)
                     ForEach(devices, id: \.self) { device in
-                        Text(device.label).tag(Optional(device))
+                        Text(simulated ? "Simulated CQ-18T · 24 outputs" : device.label).tag(Optional(device))
                     }
                 }.frame(maxWidth: 465)
                 Spacer()
@@ -391,6 +393,19 @@ struct Mixer: View {
                     }
                 } else { Text("USB playback locked").foregroundStyle(.orange) }
             }
+            if player.device?.isCQ == true {
+                HStack(spacing: 12) {
+                    Button {
+                        result = nil
+                        player.applyCQPatch()
+                        showMixer = true
+                    } label: {
+                        Label(player.cqPatch ? "Reset CQ patch" : "Apply CQ patch", systemImage: "slider.horizontal.3")
+                    }.disabled(player.playing || player.stems.isEmpty || player.stayArmed || player.preparingUSB)
+                    Text("Track1  7/8     Track2  15/16     Click  6     Guide  19/20")
+                        .font(.callout.monospacedDigit()).foregroundStyle(player.cqPatch ? mint : .secondary)
+                }
+            }
             Text(player.usbNotice ?? player.usbProblem ?? result ?? "Music in stereo · Cue in mono · −5 dBFS ceiling")
                 .foregroundStyle(player.usbProblem == nil ? mint : .orange)
             HStack {
@@ -402,7 +417,8 @@ struct Mixer: View {
                 }
             }
             Text(player.device?.isCQ == true ?
-                "CQ-18T USB returns · 21/22 unavailable · Cue on 1–16 only. Mixer routing unverified." :
+                (player.cqPatch ? "CQ patch active · Guide is dual mono. Verify Click and Guide are off Main LR and sent only to Out 5/6." :
+                 "Custom routing · Apply CQ patch for separate click and guide. Check sends on the desk.") :
                 "Choose a stereo pair per Music stem and a separate mono output per Cue. Physical routing unverified.")
                 .foregroundStyle(.secondary)
         }.disabled(preparing)
@@ -501,14 +517,14 @@ struct Mixer: View {
                 )) {
                     Text("Unassigned").tag(0)
                     if let device = player.device {
-                        ForEach(device.options(stem.role), id: \.self) { first in
-                            Text(device.channelName(first, role: stem.role)).tag(first)
+                        ForEach(device.options(stem.role, rehearsal: player.cqPatch), id: \.self) { first in
+                            Text(device.channelName(first, role: stem.role, rehearsal: player.cqPatch)).tag(first)
                         }
                     }
                 }.labelsHidden().frame(width: 142)
                     .disabled(player.device == nil || stem.role == .unassigned || player.playing)
             }
-            Picker("Route", selection: Binding(get: { stem.role }, set: { player.assign($0, to: i) })) {
+            Picker("Route", selection: Binding(get: { stem.role }, set: { result = nil; player.assign($0, to: i) })) {
                 ForEach(Role.allCases, id: \.self) { Text($0.rawValue) }
             }.labelsHidden().frame(width: 105)
                 .disabled(Role.initial(stem.name) == .cue || player.playing || shift != 0)

@@ -66,7 +66,13 @@ final class SongFolderTests: XCTestCase {
         XCTAssertEqual(player.stems.map(\.role), [.music, .cue])
         player.selectUSB(cq)
         XCTAssertEqual(player.outputs, [19, 16])
+        XCTAssertNotNil(player.usbProblem, "The legacy demo would put click on Track2")
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [7, 6])
         XCTAssertNil(player.usbProblem)
+        try player.load(folder)
+        player.selectUSB(cq)
+        XCTAssertEqual(player.outputs, [7, 6], "The next song must not revive legacy outputs")
         player.selectUSB(other)
         XCTAssertEqual(player.outputs, [0, 0])
     }

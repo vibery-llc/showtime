@@ -19,8 +19,16 @@ struct USBDevice: Hashable, Identifiable {
             (8000...192000).contains(rate) && (!isCQ || channels == 24)
     }
 
-    func options(_ role: Role) -> [Int] {
+    func options(_ role: Role, rehearsal: Bool = false) -> [Int] {
         guard supported else { return [] }
+        if rehearsal {
+            guard isCQ else { return [] }
+            switch role {
+            case .music: return [7, 15]
+            case .cue: return [6, 19]
+            case .unassigned: return []
+            }
+        }
         switch role {
         case .music: return stride(from: 1, to: channels, by: 2).filter { !isCQ || $0 != 21 }
         case .cue: return Array(1...(isCQ ? 16 : channels))
@@ -28,7 +36,10 @@ struct USBDevice: Hashable, Identifiable {
         }
     }
 
-    func channelName(_ first: Int, role: Role) -> String {
+    func channelName(_ first: Int, role: Role, rehearsal: Bool = false) -> String {
+        if rehearsal && isCQ {
+            return [6:"Click · 6", 7:"Track1 · 7/8", 15:"Track2 · 15/16", 19:"Guide · 19/20"][first] ?? "Unassigned"
+        }
         if role == .cue { return "Out \(first) · mono" }
         let suffix = isCQ ? [17:" ST1", 19:" USB", 23:" BT"][first] ?? "" : ""
         return "Out \(first)/\(first + 1)\(suffix)"
