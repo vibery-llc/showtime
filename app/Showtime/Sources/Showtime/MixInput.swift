@@ -33,4 +33,18 @@ struct MixInput: Equatable {
         if !live && wav == nil { return "Choose a multichannel WAV file." }
         return nil
     }
+
+    func measure(ports: () -> [Port] = Port.available, listenerDirectory: URL? = nil) async throws -> MixSnapshot {
+        func validateSelection() throws {
+            guard let issue = issue(ports: live ? ports() : []) else { return }
+            throw NSError(domain: "MixCheck", code: 1, userInfo: [NSLocalizedDescriptionKey: issue])
+        }
+        try validateSelection()
+        let snapshot = try await MixSnapshot.read(board: board == .cq18t ? "cq18t" : "avantis",
+            device: live ? device?.name : nil, wav: live ? nil : wav, patch: patch,
+            seconds: seconds, listenerDirectory: listenerDirectory)
+        // The listener resolves by name. A reconnect can reuse both name and index.
+        try validateSelection()
+        return snapshot
+    }
 }

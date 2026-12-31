@@ -24,7 +24,6 @@ struct MixCheck: View {
     @State private var input = MixInput()
     @State private var ports = [MixInput.Port]()
     @State private var result: MixSnapshot?
-    @State private var finished: Date?
     @State private var failure: String?
     @State private var busy = false
 
@@ -85,8 +84,8 @@ struct MixCheck: View {
             } else if let failure {
                 ContentUnavailableView("Measurement unavailable", systemImage: "exclamationmark.triangle",
                                        description: Text(failure))
-            } else if let result, let finished {
-                readings(result, finished)
+            } else if let result {
+                readings(result, result.readAt)
             } else {
                 ContentUnavailableView("No measurement yet", systemImage: "waveform",
                     description: Text("Check the input map first. Audio stays on this Mac.\nNo playback, console changes or OBS connection."))
@@ -119,7 +118,7 @@ struct MixCheck: View {
         VStack(alignment: .leading) {
             HStack {
                 Text("Snapshot").font(.headline)
-                Text(time, style: .time)
+                Text(time, format: .dateTime.hour().minute().second())
                 Spacer()
                 Text("\(snapshot.frames / snapshot.rate) s · \(snapshot.rate) Hz")
             }.foregroundStyle(.secondary)
@@ -160,7 +159,7 @@ struct MixCheck: View {
         value.map { String(format: "%.1f", $0) } ?? "—"
     }
 
-    private func clear() { result = nil; failure = nil; finished = nil }
+    private func clear() { result = nil; failure = nil }
     private func refresh() {
         ports = MixInput.Port.available()
         if let device = input.device, !ports.contains(device) { input.device = nil }
@@ -176,15 +175,8 @@ struct MixCheck: View {
             failure = "Allow SHOWTIME microphone access in Privacy & Security to measure a live input."
             return
         }
-        if let problem = input.issue(ports: input.live ? MixInput.Port.available() : []) {
-            failure = problem
-            return
-        }
         do {
-            result = try await MixSnapshot.read(board: input.board == .cq18t ? "cq18t" : "avantis",
-                device: input.live ? input.device?.name : nil, wav: input.live ? nil : input.wav,
-                patch: input.patch, seconds: input.seconds)
-            finished = Date()
+            result = try await input.measure()
         } catch { failure = error.localizedDescription }
     }
 }

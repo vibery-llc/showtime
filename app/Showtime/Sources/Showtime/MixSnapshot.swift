@@ -1,6 +1,11 @@
 import Foundation
 
 struct MixSnapshot: Decodable, Sendable {
+    enum CodingKeys: String, CodingKey {
+        case rate, frames, buses, notes
+        case readAt = "read_at"
+    }
+    let readAt: Date
     let rate: Int
     let frames: Int
     let buses: [String: Bus]
@@ -22,7 +27,12 @@ struct MixSnapshot: Decodable, Sendable {
 
     private struct Failure: Decodable, LocalizedError {
         let error: String
-        var errorDescription: String? { error }
+        var errorDescription: String? {
+            if error.hasPrefix("Missing or ambiguous audio device") {
+                return "Input unavailable. Click Refresh and select a uniquely named device."
+            }
+            return error
+        }
     }
 
     static func read(board: String, device: String?, wav: URL?, patch: URL?, seconds: Int, listenerDirectory: URL? = nil) async throws -> MixSnapshot {
@@ -100,6 +110,7 @@ struct MixSnapshot: Decodable, Sendable {
             throw Failure(error: "Listening timed out or stopped. Check the input and try again.")
         }
         let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
         if let failure = try? decoder.decode(Failure.self, from: data), !failure.error.isEmpty {
             throw failure
         }
