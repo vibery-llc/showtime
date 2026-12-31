@@ -1,0 +1,8 @@
+{"surface":1,"revision":1,"kind":"terminal","cwd":"/work/studio/app","text":"Build passed"}
+{"surface":2,"revision":1,"kind":"browser","url":"https://github.com/example/studio/pull/11","text":"Review the build"}
+{"surface":2,"revision":2,"kind":"browser","url":"https://mail.google.com/mail/u/0","text":"Inbox"}
+{"surface":1,"revision":2,"kind":"terminal","cwd":"/work/studio","text":"Tests passed"}
+{"surface":3,"revision":1,"kind":"terminal","cwd":"/work/archive","text":"History"}
+{"surface":3,"revision":2,"kind":"terminal","cwd":"/work/archive","text":"History updated"}
+{"surface":1,"revision":3,"kind":"terminal","cwd":"/work/studio","text":"API_KEY=example"}
+{"surface":2,"revision":3,"kind":"browser","url":"https://github.com/example/studio/pull/12","text":"Approved changes"}
