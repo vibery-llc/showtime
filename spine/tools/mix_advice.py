@@ -25,37 +25,64 @@ def snapshot_patch(row):
     return patch
 
 
+def character_notes(role, name, bus):
+    """Interpret only evidence present at this tap. Older snapshots have no waveform fields."""
+    if len(bus["channels"]) == 2:
+        loss = level(bus.get("fold_down_loss_db"))
+        if loss is not None and loss >= 10:
+            yield (f"{role} {name} loses {loss:.1f} dB in mono. Compare stereo with a mono sum "
+                   "off-air and check polarity and timing on each leg before adjusting gain.")
+    elif role == "click":
+        interval = level(bus.get("median_interval_ms"))
+        regularity = level(bus.get("regularity"))
+        count = bus.get("pulse_count")
+        if type(count) == int and count >= 4 and interval and interval > 0 and regularity is not None:
+            yield (f"Detected {count} pulses on {name}, median spacing {interval:.0f} ms "
+                   f"(regularity {regularity:.2f}). Compare spacing to the planned subdivision "
+                   "in an isolated passage. Pulse timing cannot identify the sound or the beat.")
+            if regularity < 0.8:
+                yield ("Pulse spacing is uneven. Check the arrangement for intentional rests or tempo changes, "
+                       "then retest a steady section for missing or extra hits.")
+        else:
+            yield f"No reliable pulse timing on {name}. Retest with several isolated clicks."
+
+
 def check_roles(row, assignments, only):
     patch = snapshot_patch(row)
     frames, rate = row["frames"], patch["rate"]
     if ("error" in row or type(frames) != int or frames % rate or not 1 <= frames // rate <= 8):
         raise ValueError("Expected a successful 1–8 second snapshot")
-    roles = {}
+    by_bus = {}
     for assignment in assignments:
         role, _, name = assignment.partition("=")
         if (role not in ("program", "music", "click", "guide", "desktop", "iem")
-                or role in roles or name in roles.values() or name not in patch["buses"]):
-            raise ValueError("Use distinct roles and existing buses for each ROLE=BUS")
-        roles[role] = name
-    if "click_only" in row and (only != "click" or roles.get("click") != "click"
-                                or roles.get("program") != "stream"):
+                or (role != "music" and role in by_bus.values()) or name in by_bus
+                or not name or name not in patch["buses"]):
+            raise ValueError("Use distinct existing buses. Only music may repeat")
+        by_bus[name] = role
+    if "click_only" in row and (only != "click" or by_bus.get("click") != "click"
+                                or by_bus.get("stream") != "program"):
         raise ValueError("Click-only snapshot requires --only click, click=click and program=stream")
 
-    slots = {role: patch["buses"][name] for role, name in roles.items()}
+    slots = {role: patch["buses"][name] for name, role in by_bus.items() if role != "music"}
     active = {ch["channel"] for ch in row["channels"]
               if level(ch["peak_dbfs"]) is not None and ch["peak_dbfs"] >= -60}
     if not active:
         raise ValueError("No signal at or above -60 dBFS on any channel")
     notes, channels = [], []
-    for role, ids in slots.items():
+    for name, role in by_bus.items():
+        ids = patch["buses"][name]
         for i in ids:
             peak = row["channels"][i-1]["peak_dbfs"]
-            channels.append({"role": role, "bus": roles[role], "channel": i,
+            channels.append({"role": role, "bus": name, "channel": i,
                              "peak_dbfs": peak, "active": i in active})
             if i not in active:
                 notes.append(f"{role} slot {i} below -60 dBFS peak. Retest with a known source and verify the tap.")
+        bus = row["buses"][name]
+        if active.issuperset(ids):
+            notes.extend(character_notes(role, name, bus))
         if role in ("program", "music") and len(ids) == 2 and active.issuperset(ids):
-            notes.append(f"Compare {role} balance and peaks over separate windows using --bus {roles[role]} "
+            notes.append(f"Compare {role} balance and peaks over separate windows using --bus {name} "
                          "and your own --ceiling-dbtp.")
     for role in ("program", "click", "guide", "iem", "desktop"):
         if role not in slots:

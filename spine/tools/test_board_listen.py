@@ -54,6 +54,32 @@ class Capture(unittest.TestCase):
         self.assertTrue(compare(-37.8, -31.8))
         self.assertEqual(compare(-31.8, -37.799999), [])
 
+    def test_rehearsal_roles_cover_both_pairs_and_cadence(self):
+        buses = {"keys": {"channels": [1, 2]}, "band": {"channels": [3, 4]},
+                 "perc": {"channels": [5], "pulse_count": 8, "median_interval_ms": 790,
+                          "regularity": 0.99}}
+        row = {"channels": [{"channel": i, "peak_dbfs": -12} for i in range(1, 6)],
+               "buses": buses, "rate": 48000, "frames": 336000}
+        roles = ["music=keys", "music=band", "click=perc"]
+        result = mix_advice.check_roles(row, roles, None)
+        self.assertEqual([c["bus"] for c in result["channels"]], ["keys", "keys", "band", "band", "perc"])
+        self.assertIn("790 ms", " ".join(result["notes"]))
+        self.assertNotIn("uneven", " ".join(result["notes"]))
+        buses["perc"]["regularity"] = 0
+        self.assertIn("uneven", " ".join(mix_advice.check_roles(row, roles, None)["notes"]))
+        with self.assertRaises(ValueError):
+            mix_advice.check_roles(row, roles + ["music=keys"], None)
+
+    def test_program_mono_loss_has_actionable_retest(self):
+        row = {"channels": [{"channel": i, "peak_dbfs": -12} for i in (1, 2)],
+               "buses": {"lr": {"channels": [1, 2], "correlation": -1, "fold_down_loss_db": 120}},
+               "rate": 48000, "frames": 144000}
+        def notes():
+            return " ".join(mix_advice.check_roles(row, ["program=lr"], None)["notes"])
+        self.assertIn("polarity", notes())
+        row["buses"]["lr"].update(correlation=1, fold_down_loss_db=0)
+        self.assertNotIn("polarity", notes())
+
     def test_bad_patch(self):
         for ids in ([0], [25], [True], [1, 1], [3, 2, 1], [6]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
