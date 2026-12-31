@@ -51,8 +51,15 @@
       <div class="edit-tools">
         <button id="split"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v20M9 6H3v12h6m6 0h6V6h-6"/></svg>Split here</button>
         <button id="editSection"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4-13 13-5 1zM14 6l4 4"/></svg>Edit section</button>
+        <button id="lock" aria-pressed="false" hidden>Lock to Presenter</button>
         <button id="exportSong"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download song.json</button>
       </div>
+      <div id="orderTools" class="edit-tools" hidden>
+        <button id="earlier">← Earlier</button>
+        <button id="later">Later →</button>
+        <button id="omit">Remove from service order</button>
+      </div>
+      <p id="syncNote" hidden></p>
       <div id="sectionMap" role="group" aria-label="Song sections" hidden></div>
       <div class="timeline">
         <div id="sections"></div>
@@ -85,7 +92,7 @@
       </form>
     </dialog>
     <div id="detached" aria-live="polite"></div>
-    <footer>Local rehearsal only · Files stay in this tab until you leave. Playback does not advance Presenter.</footer>
+    <footer>WAVs stay in this tab. Only a locked song sends section changes to Presenter.</footer>
   </section>
 </main>
 <script src="tracks.js"></script>

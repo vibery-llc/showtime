@@ -366,3 +366,109 @@ test("sparse sections switch to the readable map only when space runs out", asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator("#sectionMap")).toBeHidden();
 });
+
+const repeated = { ...manifest, buffer: Buffer.from(JSON.stringify({
+  markers: ["Verse 1", "Chorus", "Bridge", "Chorus"].map((label, at) => ({ label, at })),
+})) };
+
+test("section family colors and repeat edits retain independent start times", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), repeated]);
+  await page.locator("#jump").selectOption({ index: 1 });
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("Refrain");
+  await page.locator("#sectionTime").fill("1.25");
+  await page.locator("#applySection").click();
+  const labels = page.locator("#sections button");
+  await expect(labels.last()).toHaveText("Refrain", { timeout: 1200 });
+  expect(JSON.parse(await page.locator("#songText").inputValue()).markers.map(m => m.at)).toEqual([0, 1.25, 2, 3]);
+  const colors = await labels.evaluateAll(nodes => nodes.map(n => getComputedStyle(n).getPropertyValue("--part-color").trim()));
+  expect(colors).toEqual(["#3f7bd9", "#d9476b", "#8a55d6", "#d9476b"]);
+});
+
+test("an explicit Presenter lock follows the exact repeat and shared rename", async ({ page }) => {
+  const state = {
+    rev: 1, live: { take: 0, showing: false },
+    service: { items: [{...items[0], songId:"s", slides: ["Verse 1","Chorus","Bridge","Chorus"].map((label,part) =>
+      ({label, part, section:[0,1,2,1][part], piece:0})) }] }
+  };
+  const calls: any[] = [];
+  await page.route("**/api/presenter", async r => {
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      calls.push(body);
+      if (body.command === "section.rename") {
+        state.service.items[0].slides.forEach(s => { if (s.section === body.section) s.label = body.label; });
+      } else state.live.take++;
+      state.rev++;
+    }
+    await r.fulfill({ json: state });
+  });
+  await page.reload();
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), repeated]);
+  await page.locator("#jump").selectOption({index:3});
+  expect(calls).toEqual([]);
+  await expect(page.getByRole("button", { name: "Lock to Presenter" })).toBeVisible({timeout:1500});
+  await page.locator("#lock").click();
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("Refrain");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#sections button").nth(1)).toHaveText("Refrain");
+  expect(calls[0]).toMatchObject({command:"section.rename", section:1, order:[0,1,2,1], label:"Refrain"});
+  // Play can precede the next poll after a Presenter edit.
+  const revision = state.rev;
+  state.rev++;
+  state.live.take++;
+  await page.locator("#play").click();
+  await expect.poll(() => calls[1]?.part).toBe(3);
+  expect(calls[1]).toMatchObject({command:"tracks.take",rev:revision+1,parts:["Verse 1","Refrain","Bridge","Refrain"]});
+  await page.locator("#stop").click();
+  // Background tabs can keep playing audio without painting frames.
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await page.locator("#play").evaluate((node: HTMLElement) => node.click());
+  await expect.poll(() => calls.map(c => c.part), {timeout: 3000}).toContain(1);
+});
+
+test("Presenter reflow keeps the repeat, service removal skips its audio and remaps cues", async ({page}) => {
+  const names = ["Verse 1","Chorus","Bridge"];
+  let order = [2,0,1,1], rev = 1;
+  const changes: any[] = [];
+  await page.route("**/api/presenter", async route => {
+    if (route.request().method() === "POST") {
+      const req = route.request().postDataJSON();
+      changes.push(req);
+      if (req.command === "tracks.order") order = req.next;
+      rev++;
+    }
+    const slides = order.flatMap((section,part) => Array.from({ length: section===1 ? 3 : 1 },
+      (_,piece) => ({ label:names[section], part, section, piece })));
+    await route.fulfill({json:{rev,live:{take:0},service:{items:[{...items[0],songId:"s",recordingRepeats:order.length === 3 && order[1]===2 ? [0,0,1] : undefined,slides}]}}});
+  });
+  await page.reload();
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav"), { ...manifest, buffer: Buffer.from(JSON.stringify({
+    markers:["Verse 1","Chorus","Bridge","Chorus"].map((label,i)=>({label,at:[0,1,2.5,3.5][i]}))
+  })) }]);
+  await page.locator("#lock").click({timeout:1800});
+  await expect(page.locator("#elapsed")).toHaveText("0:00", {timeout:900});
+  order = [0,2,1];
+  rev++;
+  await expect(page.locator("#jump option")).toHaveCount(3);
+  await expect(page.locator("#duration")).toHaveText("0:02", {timeout:1200});
+  await page.locator("#lock").click();
+  await page.locator("#lock").click();
+  await expect(page.locator("#duration")).toHaveText("0:02",{timeout:900});
+  order = [0,1,2,1];
+  rev++;
+  await expect(page.locator("#jump option")).toHaveCount(4);
+  await page.locator("#jump").selectOption({index:2});
+  await page.locator("#omit").click();
+  await expect(page.locator("#duration")).toHaveText("0:03");
+  expect(order).toEqual([0,1,1]);
+  await expect(page.locator("#sections")).not.toContainText("Bridge");
+  await page.locator("#jump").selectOption({index:2});
+  await page.locator("#play").click();
+  await expect.poll(()=>changes.at(-1)?.part).toBe(2);
+  expect(changes.at(-1).parts).toEqual(["Verse 1","Chorus","Chorus"]);
+});

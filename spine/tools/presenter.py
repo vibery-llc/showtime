@@ -1005,6 +1005,8 @@ class Presenter:
             self.live.update(slide=None, since=None, at=None)
 
     def _changed(self):
+        if not self.live["showing"]:
+            self.live.pop("tracks", None)
         self.rev += 1
         self.news.notify_all()
 
@@ -1389,6 +1391,10 @@ class Presenter:
         slides = self._slides(item)
         if type(slide) is not int or not 0 <= slide < len(slides):
             raise PresenterError("That slide is no longer in the item.")
+        # MIDI delivery can increment rev again after the take. Remember its actual
+        # starting revision rather than inferring it from the number of sent cues.
+        self._manual_from = self.rev if self.live["showing"] and self.live["itemId"] == item_id else None
+        self.live.pop("tracks", None)
         entering = item_id != self.live["itemId"]
         if entering or self.live["since"] is None:
             self.live["since"] = self.clock()
@@ -1415,7 +1421,7 @@ class Presenter:
             return (items[0]["id"], 0) if by > 0 else None
         if live["slide"] is None:
             # A cleared revision has no current slide. Resume at its first slide.
-            if self._deck_version(items[place]) is None and items[place]["type"] != "text":
+            if self._deck_version(items[place]) is None and items[place]["type"] not in ("text", "song"):
                 return (items[0]["id"], 0) if by > 0 else None
             slide = 0 if by > 0 else -1
         else:
@@ -1537,6 +1543,7 @@ class Presenter:
                 self.live["showing"] = False
         else:
             raise PresenterError("Clear all, the slide or the media.")
+        self.live.pop("tracks", None)
 
     # -- importing --
     def import_song(self, name, data):
@@ -2151,10 +2158,48 @@ def _check_text_version(item, asked):
         raise PresenterError("The text changed. Reopen the item and try again.")
 
 
+def _typed_repeats(item, song, text):
+    """Match the unchanged ends first, then moved sections in recording order."""
+    before = resolve_order(dict(song, order=item.get("order") or song.get("order", "")))
+    after = resolve_order(dict(song, order=text))
+    previous = item.get("recordingRepeats") or [before[:i].count(n) for i, n in enumerate(before)]
+    places = [None] * len(after)
+    start = 0
+    while start < min(len(before), len(after)) and before[start] == after[start]:
+        places[start] = start
+        start += 1
+    i, j = len(before) - 1, len(after) - 1
+    while min(i, j) >= start and before[i] == after[j]:
+        places[j] = i
+        i, j = i - 1, j - 1
+    remaining = list(range(start, i + 1))
+    for k in range(start, j + 1):
+        for place in remaining:
+            if before[place] == after[k]:
+                remaining.remove(place)
+                places[k] = place
+                break
+    return _recording_repeats(after, places, previous)
+
+
+def _recording_repeats(indexes, places, previous):
+    repeats = [previous[pos] if pos is not None else None for pos in places]
+    for i, section in enumerate(indexes):
+        if repeats[i] is None:
+            used = {n for n, index in zip(repeats, indexes) if index == section}
+            repeats[i] = next(n for n in range(len(used) + 1) if n not in used)
+    return repeats
+
+
 def do_service_update(self, asked, cues):
     item = self._item(_need_id(asked))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
+    arranging = item["type"] == "song" and ("order" in asked or "arrangement" in asked)
+    if arranging:
+        if self.live["itemId"] == item["id"] and self.live.get("tracks") and self.live["showing"]:
+            raise PresenterError("Clear the song before changing its order.")
+        original, item = item, dict(item)
     editing = item["type"] == "text" and any(k in asked for k in ("title", "text", "style", "look"))
     if editing:
         _check_text_version(item, asked)
@@ -2192,6 +2237,14 @@ def do_service_update(self, asked, cues):
         song = self.songs.get(item["songId"])
         if song and asked["order"].strip():
             song_slides(dict(song, order=asked["order"]), self.settings["linesPerSlide"])   # a missing section or too many slides is refused
+            try:
+                repeats = _typed_repeats(item, song, asked["order"].strip())
+            except PresenterError:  # repairing a stale order
+                item.pop("recordingRepeats", None)
+            else:
+                item["recordingRepeats"] = repeats
+        else:
+            item.pop("recordingRepeats", None)
         item["order"] = asked["order"].strip()
         item.pop("arrangement", None)
     if "arrangement" in asked:
@@ -2199,6 +2252,7 @@ def do_service_update(self, asked, cues):
             raise PresenterError("Only a song has arrangements.")
         song = self.songs.get(item["songId"])
         if not asked["arrangement"]:
+            item.pop("recordingRepeats", None)
             item.update(order="")   # the song's own order
             item.pop("arrangement", None)
         else:
@@ -2206,6 +2260,7 @@ def do_service_update(self, asked, cues):
             order = (song.get("arrangements") or {}).get(name) if song else None
             if order is None:
                 raise PresenterError(f'The song has no arrangement called "{name}".')
+            item.pop("recordingRepeats", None)
             item.update(order=order, arrangement=name)
     if "loop" in asked:
         if item["type"] not in ("video", "text", "pictures"):
@@ -2231,8 +2286,10 @@ def do_service_update(self, asked, cues):
     if "cue" in asked:
         item["cue"] = check_cue(asked["cue"])
     live = self.live
-    if editing:
+    if editing or arranging:
         self._replace_revision(original, item)
+        if arranging and live["itemId"] == item["id"]:
+            live["showing"] = False
         return
     if live["itemId"] == item["id"] and live["slide"] is not None and live["slide"] >= len(self._slides(item)):
         live.update(slide=None, showing=False)
@@ -2282,6 +2339,149 @@ def _slide_target(self, asked, key="itemId"):
     if version is not None and asked.get("deckVersion", "legacy") != version:
         raise PresenterError("The PowerPoint changed. Reopen it and choose the slide again.")
     return item
+
+
+def _linked_song(self, asked):
+    """Use the exact service item and source song, never a matching title."""
+    item = _slide_target(self, asked)
+    song = _song_for(self, asked)
+    if item["type"] != "song" or item["songId"] != song["id"]:
+        raise PresenterError("The Presenter song changed. Choose it again.")
+    order = resolve_order(dict(song, order=item.get("order") or song.get("order", "")))
+    return item, song, order
+
+
+def do_tracks_take(self, asked, cues):
+    """Take the first slide of a specific occurrence, without triggering MIDI."""
+    item, song, order = _linked_song(self, asked)
+    part = asked.get("part")
+    key = item.get("key") or song.get("key") or (item.get("music") or {}).get("sourceKey", "")
+    slides = self._slides(item)
+    live = self.live
+    rev, take = asked.get("rev"), asked.get("take")
+    if type(rev) is not int or type(take) is not int:
+        raise PresenterError("Refresh Presenter before playing.")
+    # A volunteer can advance within the outgoing section between poll and take.
+    # Accept exactly one intervening manual take, never a clear, black or new song.
+    manual = (rev == getattr(self, "_manual_from", None) and take + 1 == live["take"] and not live.get("tracks")
+              and live["showing"] and live["itemId"] == item["id"]
+              and type(asked.get("outgoing")) is int and live["slide"] is not None
+              and live["slide"] < len(slides) and slides[live["slide"]]["part"] == asked["outgoing"])
+    if ((live["black"] and asked.get("start") is not True) or (not manual and (rev != self.rev or take != live["take"]))
+            or asked.get("key") != key or type(part) is not int or not 0 <= part < len(order)
+            or asked.get("parts") != [song["sections"][i]["label"] for i in order]):
+        raise PresenterError("Presenter changed or the sections no longer match. Check the song before linking again.")
+    starts = [(i, slide) for i, slide in enumerate(slides) if slide["piece"] == 0]
+    if [slide["section"] for _, slide in starts] != order:
+        raise PresenterError("Presenter cannot display the full arrangement. Check its slides.")
+    self._go(item["id"], starts[part][0], [])
+    self.live["tracks"] = True
+
+
+def _renamed_order(old, new, order):
+    """Resolve first. Changing a label can also change what a short name means."""
+    if not order:
+        return order
+    indexes = resolve_order(dict(old, order=order))
+    return _stored_order(new, indexes, order)
+
+
+def _stored_order(new, indexes, original=None):
+    labels = [new["sections"][i]["label"] for i in indexes]
+    for value in (original, ", ".join(labels), " ".join(short_of(label) for label in labels)):
+        if value is None:
+            continue
+        if len(value) <= 400:
+            try:
+                if resolve_order(dict(new, order=value)) == indexes:
+                    return value
+            except PresenterError:
+                pass
+    raise PresenterError("That name cannot preserve a saved order. Try a shorter or more distinct name.")
+
+
+def do_tracks_order(self, asked, cues):
+    """Update just the linked service item, never the library arrangement."""
+    item, song, order = _linked_song(self, asked)
+    expected, indexes = asked.get("order"), asked.get("next")
+    if (not isinstance(expected, list) or expected != order or not all(type(i) is int for i in expected)
+            or asked.get("was") != [song["sections"][i]["label"] for i in order]):
+        raise PresenterError("The Presenter arrangement changed. Reopen the song and try again.")
+    if (not isinstance(indexes, list) or not 1 <= len(indexes) <= SLIDES_MOST
+            or not all(type(i) is int and 0 <= i < len(song["sections"]) for i in indexes)):
+        raise PresenterError("Choose a valid order of existing song sections.")
+    if self.live["itemId"] == item["id"] and self.live["showing"]:
+        raise PresenterError("Clear the song before changing its order.")
+    revision = dict(item, order=_stored_order(song, indexes))
+    revision.pop("arrangement", None)
+    revision.pop("recordingRepeats", None)
+    # Positions distinguish two adjacent choruses even when their labels are identical.
+    # Persist the zero-based recording occurrence, independent of slide boundaries.
+    if "places" in asked:
+        places = asked["places"]
+        saved = item.get("recordingRepeats", [])
+        if (not isinstance(places, list) or len(places) != len(indexes)
+                or asked.get("recordingRepeats") != saved
+                or any(pos is not None and (type(pos) is not int or not 0 <= pos < len(order)
+                                            or order[pos] != index)
+                       for pos, index in zip(places, indexes))):
+            raise PresenterError("The section positions changed. Refresh the song and try again.")
+        previous = saved or [order[:i].count(section) for i, section in enumerate(order)]
+        if len(previous) != len(order):
+            raise PresenterError("Reset the arrangement before changing the section positions.")
+        revision["recordingRepeats"] = _recording_repeats(indexes, places, previous)
+    song_slides(dict(song, order=revision["order"]), self.settings["linesPerSlide"])
+    self._replace_revision(item, revision)
+
+
+def do_section_rename(self, asked, cues):
+    _, song, order = _linked_song(self, asked)
+    index, expected, label = asked.get("section"), asked.get("order"), asked.get("label")
+    if (type(index) is not int or index not in order or not isinstance(expected, list)
+            or not all(type(i) is int for i in expected) or expected != order
+            or song["sections"][index]["label"] != asked.get("was")):
+        raise PresenterError("The section order or name changed. Reopen the song and try again.")
+    if (not isinstance(label, str) or not 1 <= len(label.strip()) <= 40
+            or any(c in label for c in ",[]") or not label.isprintable() or not tidy_label(label)):
+        raise PresenterError("Use a section name of 1 to 40 characters without brackets or commas.")
+    label = tidy_label(label)
+    live = self._item(self.live["itemId"])
+    if self.live["showing"] and live and live.get("songId") == song["id"]:
+        raise PresenterError("Clear the song before renaming a section.")
+    old_label = song["sections"][index]["label"]
+    sections = list(song["sections"])
+    sections[index] = dict(sections[index], label=label)
+    made = dict(song, sections=sections)
+    made["order"] = _renamed_order(song, made, song.get("order", ""))
+    made["arrangements"] = {name: _renamed_order(song, made, value)
+                            for name, value in (song.get("arrangements") or {}).items()}
+    check_song(made)
+    items = []
+    for item in self.service["items"]:
+        if item.get("songId") == song["id"]:
+            item = dict(item, order=_renamed_order(song, made, item.get("order", "")))
+            music = item.get("music")
+            if music and label != old_label:
+                charts = dict(music["sections"])
+                if label in charts:
+                    raise PresenterError("Another chart already uses that section name.")
+                if old_label in charts:
+                    charts[label] = charts.pop(old_label)
+                    item["music"] = dict(music, sections=charts)
+        items.append(item)
+    # Validate every reference before writing. Restore the original library if
+    # the service cannot be written, and publish only after both writes succeed.
+    songs = dict(self.songs)
+    songs[song["id"]] = made
+    service = dict(self.service, items=items)
+    write_json(self.folder / "songs.json", {"songs": sorted(songs.values(), key=lambda s: s["title"].lower())})
+    if service != self.service:
+        try:
+            write_json(self.folder / "service.json", service)
+        except OSError:
+            self._save_songs()
+            raise
+    self.songs, self.service = songs, service
 
 
 def do_take(self, asked, cues):
@@ -2457,6 +2657,7 @@ COMMANDS = {
     "bible.remove": do_bible_remove, "heard.dismiss": do_heard_dismiss,
     "service.add": do_service_add, "service.update": do_service_update, "service.move": do_service_move,
     "service.remove": do_service_remove, "service.new": do_service_new,
+    "tracks.take": do_tracks_take, "tracks.order": do_tracks_order, "section.rename": do_section_rename,
     "take": do_take, "next": do_step, "back": do_step, "clear": do_clear, "media": do_media, "message": do_message,
     "cue.set": do_cue_set, "cue.test": do_cue_test, "settings.save": do_settings,
 }

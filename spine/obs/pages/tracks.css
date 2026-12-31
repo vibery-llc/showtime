@@ -115,3 +115,21 @@ dd { margin: 0 0 8px }
 #detached summary { color: var(--warn, #ffc078); overflow-wrap: anywhere }
 #detached textarea, #songText { display: block; width: 100%; background: #101923; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px }
 #removeSection[hidden] { display: none }
+
+/* The same section families as Presenter. Keep the number and current outline
+   as independent cues so color isn't the only way to identify a repeat. */
+#sections button, #sectionMap button {
+  background: color-mix(in srgb, var(--part-color) 22%, #101923);
+  border-color: color-mix(in srgb, var(--part-color) 55%, #202f40);
+}
+#sections button { box-shadow: inset 0 3px var(--part-color), inset 1px 0 #0a131e }
+#sectionMap b { background: color-mix(in srgb, var(--part-color) 66%, #061120); color: white }
+#sectionMap button[aria-current=true], #sections button[aria-current=true] {
+  background: color-mix(in srgb, var(--part-color) 62%, #101923);
+  box-shadow: inset 0 0 0 2px white;
+  color: white;
+}
+#sectionMap [aria-current=true] b { color: #101923; background: white }
+#syncNote { color: var(--muted); font-size: 14px; margin: 0 0 12px }
+#omit { color: #ffbc9d }
+.edit-tools [hidden], #orderTools[hidden] { display: none }
