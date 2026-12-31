@@ -30,6 +30,7 @@
   }
 
   function select(item) {
+    $('sectionDialog').close();
     revision++;
     loading = false;
     stop();
@@ -76,7 +77,7 @@
       const end = list[n + 1]?.at ?? duration;
       if (!Number.isFinite(at) || at < 0 || at >= end || typeof label !== 'string' || !label.trim())
         throw Error('Check the labels and section times in song.json.');
-      return { at, label, end };
+      return { at, label, end, marker: list[n] };
     });
   }
 
@@ -207,6 +208,9 @@
     $('cursor').style.left = (100 * t / song.duration) + '%';
     const part = partAt(t);
     const index = song.parts.indexOf(part);
+    const at = Number(t.toFixed(3));
+    $('editSection').disabled = started !== null;
+    $('split').disabled = started !== null || at <= part.at || at >= part.end;
     if ($('jump').selectedIndex !== index) $('jump').selectedIndex = index;
     $('current').textContent = part.label + ' · ' + clock(part.end - part.at) + (loop ? ' · Looping' : '');
     Array.from($('sections').children).forEach((node, n) => node.setAttribute('aria-current', song.parts[n] === part));
@@ -267,12 +271,23 @@
     $('addText').textContent = song ? 'Replace stems' : 'Load stems';
     $('play').disabled = $('stop').disabled = $('loop').disabled = !song;
     $('duration').textContent = clock(song?.duration || 0);
+    $('songText').value = '';
+    $('copySong').open = false;
     $('lanes').replaceChildren();
     $('sections').replaceChildren();
     $('jump').replaceChildren();
     mix();
     if (!song) return;
     $('seek').max = song.duration;
+    drawSections();
+    $('lanes').replaceChildren(...song.stems.map(lane));
+    tick();
+  }
+
+  function drawSections() {
+    $('sections').replaceChildren();
+    $('jump').replaceChildren();
+    $('songText').value = manifest(song.parts.map(p => p.marker));
     for (const part of song.parts) {
       const button = el('button', part.label);
       button.title = part.label + ' · ' + clock(part.at);
@@ -281,9 +296,96 @@
       $('sections').append(button);
       $('jump').append(new Option(clock(part.at) + ' · ' + part.label, part.at));
     }
-    $('lanes').replaceChildren(...song.stems.map(lane));
-    tick();
   }
+
+  // Only edit section markers. Keep slide markers, routing, and other native fields intact.
+  function manifest(parts) {
+    const markers = [...parts, ...(song.info.markers || []).filter(m => m.slide != null)]
+      .sort((a, b) => a.at - b.at);
+    const info = { ...song.info, markers };
+    if (!info.title && selected.id) info.title = selected.title;
+    if (!info.key && selected.key) info.key = selected.key;
+    for (const stem of song.stems) {
+      if (stem.locked) info.stems = { ...info.stems, [stem.name]: 'cue' };
+    }
+    return JSON.stringify(info, null, 2) + '\n';
+  }
+
+  $('exportSong').onclick = () => {
+    const link = el('a', '');
+    link.href = URL.createObjectURL(new Blob([$('songText').value], { type: 'application/json' }));
+    link.download = 'song.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    $('notice').textContent = 'Save song.json beside the WAVs. If the download is unavailable, copy the text below.';
+  };
+  $('songText').onfocus = () => $('songText').select();
+
+  function editSection(split) {
+    if (!song || started !== null || loading) return;
+    halt(); // Cancel any pending audio unlock before opening the editor.
+    monitoring = false;
+    mix();
+    const dialog = $('sectionDialog');
+    const part = partAt(offset);
+    const index = song.parts.indexOf(part) + Number(split);
+    const first = index === 0;
+    const before = song.parts[index - 1]?.at;
+    const at = split ? Number(offset.toFixed(3)) : part.at;
+    $('editorTitle').textContent = split ? 'Split section' : 'Edit section';
+    $('editorContext').textContent = selected.title + ' · ' + part.label;
+    $('sectionName').value = split ? '' : part.label;
+    $('sectionTime').value = at;
+    $('sectionTime').disabled = first;
+    $('removeSection').hidden = split;
+    $('removeSection').disabled = first;
+    $('editError').textContent = '';
+    $('editHint').textContent = first ? 'The first section always starts at zero.'
+      : 'Start after ' + before + 's and before ' + part.end + 's. Slide cues stay at their original times.';
+    function commit(remove) {
+      if (!dialog.open || started !== null || loading) return;
+      const parts = song.parts.map(p => p.marker);
+      const time = $('sectionTime').valueAsNumber;
+      const label = $('sectionName').value.trim();
+      if (remove) {
+        if (split || first) return;
+        parts.splice(index, 1);
+      } else {
+        if (!label || !Number.isFinite(time) || (first ? time !== 0 : time <= before || time >= part.end)) {
+          $('editError').textContent = 'Enter a name and a start time within the section limits.';
+          return;
+        }
+        parts.splice(index, split ? 0 : 1, { ...(split ? {} : part.marker), at: time, label });
+      }
+      const file = new File([manifest(parts)], 'song.json', { type: 'application/json' });
+      if (file.size > 1024 * 1024) {
+        $('editError').textContent = 'The edited song.json would exceed 1 MB. Shorten the file before editing.';
+        return;
+      }
+      const saved = loaded.get(selected.id);
+      saved.files = [...saved.files.filter(f => f.name.toLowerCase() !== 'song.json'), file];
+      song.parts = sections(parts, song.duration);
+      loop = null;
+      offset = remove ? part.at : time;
+      dialog.close();
+      drawSections();
+      tick();
+      $('notice').textContent = 'Sections updated in this tab. Download song.json to keep your changes.';
+    }
+    $('sectionForm').onsubmit = e => { e.preventDefault(); commit(false); };
+    $('removeSection').onclick = () => commit(true);
+    dialog.showModal();
+    $('sectionName').select();
+  }
+  $('split').onclick = () => editSection(true);
+  $('editSection').onclick = () => editSection(false);
+  $('cancelSection').onclick = () => $('sectionDialog').close();
+  $('sectionDialog').onclose = () => {
+    if ($('sectionDialog').open) return;
+    $('sectionForm').onsubmit = $('removeSection').onclick = null;
+    $('sectionForm').reset();
+    $('editorContext').textContent = '';
+  };
 
   $('play').onclick = async () => {
     if (started !== null) { offset = position(); halt(); tick(); return; }
