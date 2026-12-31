@@ -241,7 +241,7 @@
     $('split').disabled = started !== null || at <= part.at || at >= part.end;
     if ($('jump').selectedIndex !== index) $('jump').selectedIndex = index;
     $('current').textContent = part.label + ' · ' + clock(part.end - part.at) + (loop ? ' · Looping' : '');
-    Array.from($('sections').children).forEach((node, n) => node.setAttribute('aria-current', song.parts[n] === part));
+    markCurrent(index);
     if (started !== null) frame = requestAnimationFrame(tick);
   }
 
@@ -300,6 +300,8 @@
     $('duration').textContent = clock(song?.duration || 0);
     $('songText').value = '';
     $('copySong').open = false;
+    $('sectionMap').replaceChildren();
+    $('sectionMap').hidden = true;
     $('lanes').replaceChildren();
     $('sections').replaceChildren();
     $('jump').replaceChildren();
@@ -311,21 +313,68 @@
     tick();
   }
 
+  function markCurrent(index) {
+    const map = $('sectionMap');
+    const strip = $('sections');
+    if (strip.children[index]?.getAttribute('aria-current') === 'true') return;
+    for (const group of [strip, map]) {
+      group.querySelector('[aria-current=true]')?.removeAttribute('aria-current');
+      group.children[index]?.setAttribute('aria-current', 'true');
+    }
+    followSection(index);
+  }
+
+  // Scroll just the map. Moving the page mid-song would hide the transport.
+  function followSection(index) {
+    const map = $('sectionMap');
+    if (map.hidden) return;
+    const box = map.getBoundingClientRect();
+    const active = map.children[index].getBoundingClientRect();
+    if (active.top < box.top) map.scrollTop += active.top - box.top;
+    else if (active.bottom > box.bottom) map.scrollTop += active.bottom - box.bottom;
+  }
+
+  function fitSections() {
+    if (!song) return;
+    const strip = $('sections');
+    const buttons = Array.from(strip.children);
+    // Measure intrinsic label widths even when showing numbers, so resizing
+    // back to a wide view can restore the original proportional labels.
+    const crowded = buttons.some(b => b.firstElementChild.offsetWidth + 10 > b.clientWidth);
+    strip.classList.toggle('numbered', crowded);
+    $('sectionMap').hidden = !crowded;
+    if (!crowded) return;
+    const widths = buttons.map(b => b.clientWidth);
+    buttons.forEach((button, i) => {
+      const number = String(i + 1);
+      button.dataset.number = widths[i] >= 8 + 9 * number.length ? number : '';
+    });
+    followSection(song.parts.indexOf(partAt(position())));
+  }
+  new ResizeObserver(fitSections).observe($('sections'));
+
   function drawSections() {
+    $('sectionMap').replaceChildren();
     $('sections').replaceChildren();
     $('jump').replaceChildren();
     // Adding an implicit start, title or key may exceed the original byte budget.
     // Applied edits already passed the same limit before being cached.
     const text = manifest(song.parts.map(p => p.marker));
     $('songText').value = new Blob([text]).size <= manifestLimit ? text : song.original;
-    for (const part of song.parts) {
-      const button = el('button', part.label);
-      button.title = part.label + ' · ' + clock(part.at);
+    for (const [i, part] of song.parts.entries()) {
+      const button = el('button', '');
+      button.append(el('span', part.label));
+      const jump = el('button', '');
+      jump.append(el('b', String(i + 1)), el('span', part.label));
+      jump.title = button.title = part.label + ' · ' + clock(part.at);
+      button.setAttribute('aria-label', (i + 1) + ' · ' + button.title);
+      $('sectionMap').append(jump);
       button.style.width = (100 * (part.end - part.at) / song.duration) + '%';
-      button.onclick = () => seek(part.at);
+      jump.onclick = button.onclick = () => seek(part.at);
       $('sections').append(button);
       $('jump').append(new Option(clock(part.at) + ' · ' + part.label, part.at));
     }
+    fitSections();
   }
 
   // Only edit section markers. Keep slide markers, routing, and other native fields intact.
