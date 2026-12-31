@@ -1,0 +1,4 @@
+[
+  {"id":"studio","path":"/work/studio","repo":"example/studio","allow":["terminal","review"]},
+  {"id":"archive","path":"/work/archive","repo":"example/archive","allow":[]}
+]

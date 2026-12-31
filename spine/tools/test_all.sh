@@ -15,6 +15,8 @@ for name in test_remote test_show test_rundown test_follow test_mixer test_prese
 done
 echo "== suggested takes (node --test)"
 node --test test/takes.test.mjs >/dev/null || failed+=("test/takes.test.mjs")
+echo "== director shadow decisions"
+node --test tools/director/shadow.test.mjs || failed+=("tools/director/shadow.test.mjs")
 echo "== browser tests (Playwright)"
 if [ ! -d node_modules/@playwright/test ]; then
   CI=true npm ci || failed+=("npm ci")
