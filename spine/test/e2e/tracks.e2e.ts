@@ -320,3 +320,49 @@ test("an imported compact file still fits the importer after export", async ({ p
   expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024 * 1024);
   expect(JSON.parse(text).markers.filter(m => m.slide != null)).toHaveLength(markers.length);
 });
+
+test("crowded sections have readable names and distinct jumps at their original times", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const labels = ["Instrumental turnaround", "Tag", "Tag", "Chorus", "Pre-chorus"];
+  const markers = Array.from({ length: 24 }, (_, n) => ({ at: n * 2, label: labels[n % labels.length] }));
+  // Keep a very short cue and a long unbroken label in the same song.
+  markers[2].at = 2.05;
+  markers[23].label = "InstrumentalTurnaroundAndBuild";
+  await page.locator("#files").setInputFiles([wav("Bass.wav", 48),
+    { ...manifest, buffer: Buffer.from(JSON.stringify({ markers })) }]);
+  await expect(page.locator("#sections button")).toHaveCount(24);
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 820 });
+    const readable = await page.evaluate(() => {
+      const map = document.getElementById("sectionMap");
+      const container = map?.clientWidth ? map : document.getElementById("sections")!;
+      return Array.from(container.querySelectorAll("button")).filter(button =>
+        button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight
+      ).map(button => button.textContent);
+    });
+    expect(readable).toEqual([]);
+    const jumps = page.locator("#sectionMap button");
+    await expect(jumps.locator("span")).toHaveText(markers.map(m => m.label));
+    await jumps.nth(22).click();
+    await expect(page.locator("#elapsed")).toHaveText("0:44");
+    await expect(jumps.nth(22)).toHaveAttribute("aria-current", "true");
+    await expect(page.locator("#sections button").nth(22)).toHaveAttribute("aria-current", "true");
+    await page.locator("#jump").selectOption({ index: 1 });
+    await expect(jumps.nth(1)).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
+test("sparse sections switch to the readable map only when space runs out", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const markers = [{ at: 0, label: "Instrumental turnaround" }, { at: 2, label: "Verse" }];
+  await page.locator("#files").setInputFiles([wav("Bass.wav"),
+    { ...manifest, buffer: Buffer.from(JSON.stringify({ markers })) }]);
+  await expect(page.locator("#sections button")).toHaveCount(2);
+  await expect(page.locator("#sectionMap")).toBeHidden();
+  await page.setViewportSize({ width: 375, height: 820 });
+  await expect(page.locator("#sectionMap")).toBeVisible({ timeout: 1500 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator("#sectionMap")).toBeHidden();
+});
