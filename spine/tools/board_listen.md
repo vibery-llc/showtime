@@ -1,0 +1,47 @@
+# Listen to a board without changing the mix
+
+Run from `spine/` with Python 3.12+ and ffmpeg (astats and ebur128). An agent can run the same commands and read one JSON object per invocation. Allow microphone access to the terminal only when using live input. The listener reads audio into memory, closes its capture, then measures each channel. It sends no controls, plays no sound, and writes no recordings.
+
+## CQ-18T over USB
+
+```sh
+python3 tools/live_loudness.py --list
+python3 tools/board_listen.py --board cq18t --device 'CQ18T - Audio' --seconds 5
+```
+
+The included **rehearsal patch** expects 24 channels at 48 kHz. Check the mixer and override with `--patch` if your desk differs. Numbers are one-based channels arriving at the Mac.
+
+| JSON bus | Input slots | Rehearsal meaning |
+| --- | --- | --- |
+| click | 6 | Mono percussion click |
+| track1 | 7, 8 | First music pair |
+| track2 | 15, 16 | Second music pair |
+| stream | 23, 24 | Main LR tap feeding the stream application |
+
+The desk's USB sends determine what the listener can hear. In this patch 19/20 return Out 1/2 to the computer. Sending audio *to* the desk on 19/20 goes to its stereo USB input. A guide has no assigned capture slot. Out 5/6 is absent, so a click on 6 proves input signal only. Confirm monitor balance by listening or by measuring an independently verified return. [CQ routing reference](https://support.allen-heath.com/hc/en-gb/articles/31464715078929-CQ-USB-B-Routing)
+
+## Avantis over Dante
+
+Use an existing multichannel Core Audio receive device on the audio Mac. Verify its name, sample rate, receive slot count and patch with the operator. Record tap points in the setup notes. Pre-fader channels cannot show how the house or stream faders sound. Include the actual stereo program return if available. Director's control connection alone does not provide these audio channels. Avoid changing the existing Dante subscriptions or enabling Virtual SoundCheck for this test.
+
+Example **fictional** `patch.json` for a four-channel recording with a nonadjacent stereo pair. Replace the entire example with your verified map. Bus names are arbitrary except that `click` and `stream` enable the isolation check and `stream` is the reference for loudness differences.
+
+```json
+{"channels":4,"rate":48000,"buses":{"vocal":[1],"click":[3],"stream":[2,4]}}
+```
+
+```sh
+python3 tools/board_listen.py --board avantis --patch patch.json --wav rehearsal.wav --seconds 4
+python3 tools/board_listen.py --board avantis --patch patch.json --device 'Exact Dante input name' --seconds 5
+```
+
+Supply distinct mono slots or ordered left/right pairs. Supported input widths are 1–128 channels at 44.1, 48 or 96 kHz. File input reads the first 1–8 seconds of an integer PCM WAV (16, 24 or 32 bit). Live capture requires macOS and ffmpeg and uses 16-bit PCM. Check for a fresh successful result each time. Never reuse a past reading after an input change or failure.
+
+## Interpret a snapshot
+
+- `channels` reports one measurement per slot. `buses` also measures stereo pairs together. Levels are sample peak and RMS in dBFS, true peak in dBTP and integrated loudness in LUFS over this window. A null metric means silence or no gated reading. `read_at` is Unix time when the window finished reading, including when reading a file.
+- `lu_vs_stream` subtracts stream loudness from each named bus. A short click can peak high yet sound quiet. Compare similar material across repeated windows. The notes flag quiet buses (over 12 LU below stream), true peaks over −1 dBTP and missing sides. These are prompts for a listening check, not gain targets. Digital levels cannot determine room SPL.
+- **Off-air isolation**. First verify the stream return carries music. Then stop music and other sources and run the same command with `--click-only` while only the click plays. A missing click or another active input invalidates the check. `stream_signal_detected` means investigate the stream tap, including possible ambient bleed. `stream_below_-60_dbfs` means the peak stayed below the threshold for this window. Silence alone cannot prove isolation. Verify the return again with music and check the final recording for other sources such as open microphones.
+- On capture failure, stalled or short input, patch mismatch or all channels below −60 dBFS peak, expect a nonzero exit and an `error` object. Argument errors go to stderr. A valid measurement can still contain warnings or a detected signal in the stream.
+
+Run `python3 -B tools/test_board_listen.py` for offline synthetic tests.
