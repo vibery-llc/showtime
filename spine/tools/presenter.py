@@ -1391,6 +1391,9 @@ class Presenter:
         slides = self._slides(item)
         if type(slide) is not int or not 0 <= slide < len(slides):
             raise PresenterError("That slide is no longer in the item.")
+        # MIDI delivery can increment rev again after the take. Remember its actual
+        # starting revision rather than inferring it from the number of sent cues.
+        self._manual_from = self.rev if self.live["showing"] and self.live["itemId"] == item_id else None
         self.live.pop("tracks", None)
         entering = item_id != self.live["itemId"]
         if entering or self.live["since"] is None:
@@ -2353,12 +2356,21 @@ def do_tracks_take(self, asked, cues):
     item, song, order = _linked_song(self, asked)
     part = asked.get("part")
     key = item.get("key") or song.get("key") or (item.get("music") or {}).get("sourceKey", "")
-    if (type(asked.get("rev")) is not int or asked["rev"] != self.rev
-            or type(asked.get("take")) is not int or asked["take"] != self.live["take"]
+    slides = self._slides(item)
+    live = self.live
+    rev, take = asked.get("rev"), asked.get("take")
+    if type(rev) is not int or type(take) is not int:
+        raise PresenterError("Refresh Presenter before playing.")
+    # A volunteer can advance within the outgoing section between poll and take.
+    # Accept exactly one intervening manual take, never a clear, black or new song.
+    manual = (rev == getattr(self, "_manual_from", None) and take + 1 == live["take"] and not live.get("tracks")
+              and live["showing"] and live["itemId"] == item["id"]
+              and type(asked.get("outgoing")) is int and live["slide"] is not None
+              and live["slide"] < len(slides) and slides[live["slide"]]["part"] == asked["outgoing"])
+    if (live["black"] or (not manual and (rev != self.rev or take != live["take"]))
             or asked.get("key") != key or type(part) is not int or not 0 <= part < len(order)
             or asked.get("parts") != [song["sections"][i]["label"] for i in order]):
         raise PresenterError("Presenter changed or the sections no longer match. Check the song before linking again.")
-    slides = self._slides(item)
     starts = [(i, slide) for i, slide in enumerate(slides) if slide["piece"] == 0]
     if [slide["section"] for _, slide in starts] != order:
         raise PresenterError("Presenter cannot display the full arrangement. Check its slides.")

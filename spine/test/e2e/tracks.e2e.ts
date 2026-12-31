@@ -416,9 +416,13 @@ test("an explicit Presenter lock follows the exact repeat and shared rename", as
   await page.locator("#applySection").click();
   await expect(page.locator("#sections button").nth(1)).toHaveText("Refrain");
   expect(calls[0]).toMatchObject({command:"section.rename", section:1, order:[0,1,2,1], label:"Refrain"});
+  // Play can precede the next poll after a Presenter edit.
+  const revision = state.rev;
+  state.rev++;
+  state.live.take++;
   await page.locator("#play").click();
   await expect.poll(() => calls[1]?.part).toBe(3);
-  expect(calls[1]).toMatchObject({command:"tracks.take",parts:["Verse 1","Refrain","Bridge","Refrain"]});
+  expect(calls[1]).toMatchObject({command:"tracks.take",rev:revision+1,parts:["Verse 1","Refrain","Bridge","Refrain"]});
   await page.locator("#stop").click();
   // Background tabs can keep playing audio without painting frames.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });

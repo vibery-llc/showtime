@@ -1810,6 +1810,10 @@ def tracks_sections(tmp):
         check(refused(lambda: p.change(take)), "a delayed Tracks retry cannot replay an old jump")
         check(refused(lambda: p.change(dict(rename, itemId=other, order=[0, 1, 0, 1]))),
               "a song live from another service slot cannot be renamed")
+        pending = dict(take, rev=p.rev, take=p.live["take"], part=1, outgoing=2)
+        p.change({"command": "take", "itemId": item, "slide": 4})
+        check(not refused(lambda: p.change(pending)) and p.live["slide"] == 2,
+              "a last moment manual advance inside the outgoing section allows the next boundary")
         manual = p.change({"command": "take", "itemId": item, "slide": 2})
         check(not manual["live"].get("tracks"), "manual takes end Tracks ownership")
         p.change(dict(take, rev=p.rev, take=p.live["take"]))

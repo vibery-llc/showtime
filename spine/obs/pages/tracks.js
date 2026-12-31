@@ -200,9 +200,10 @@
     if (sending || link.last === index) return;
     const current = link;
     sending = true;
+    const outgoing = link.last;
     link.last = index;
     try {
-      const state = await command({ command:'tracks.take', parts:link.plan.labels, part:index,
+      const state = await command({ command:'tracks.take', outgoing, parts:link.plan.labels, part:index,
         key:link.plan.key, rev:presenter.rev, take:presenter.live.take });
       if (link === current) presenter = state;
     } catch (e) {
@@ -735,6 +736,16 @@
       if (!audio || audio.state === 'closed') audio = new AudioContext();
       await audio.resume();
       if (transport !== attempt) return;
+      // Play can follow a Presenter edit or clear before the next background poll.
+      if (link) {
+        const { status, data } = await window.ShowtimeBar.ask('GET', '/api/presenter');
+        if (transport !== attempt || !link) return;
+        if (status !== 200 || data.live.black || !same(link.plan, arrangement(data))) {
+          unlock('Check Presenter and the current song before linking again.');
+          return;
+        }
+        presenter = data;
+      }
       $('notice').textContent = '';
       play();
     } catch {
@@ -777,7 +788,7 @@
         presenter = data;
         updateSet(data.service.items);
         if (link) {
-          if (prior.live.showing && !data.live.showing && started !== null) unlock('Presenter cleared. Playback stopped.');
+          if ((data.live.black || (prior.live.showing && !data.live.showing)) && started !== null) unlock('Presenter cleared. Playback stopped.');
           else refreshLink(data);
         }
         showLink();
