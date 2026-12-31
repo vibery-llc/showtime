@@ -12,7 +12,7 @@ The player starts silent. Check the browser’s output device before enabling **
 
 1. Pause the song and click a waveform or move the position slider to a section boundary. Choose **Split here**, enter a name and fine-tune the start in seconds.
 2. Choose a section in the menu and use **Edit section** to rename or move it. **Merge left** removes its start marker. The first section always starts at zero. Slide cues keep their original timestamps, so check lyric timing after moving boundaries.
-3. Use **Download song.json** before replacing stems or leaving the tab. If downloads are unavailable, expand **Copy song.json manually** and save the text as plain UTF-8. Keep a backup of the existing file.
+3. Use **Download song.json** before replacing stems or leaving the tab. If downloads are unavailable, expand **Copy song.json manually** and save the text as plain UTF-8. Keep a backup of the existing file. If Presenter changes the song key or you replace stems, expand **Previous edits** to recover the old section file before leaving the page.
 4. Put the saved file beside the aligned WAVs as `song.json`. Reopen the song to verify its sections, key, cue roles and output assignments before rehearsal.
 
 ## Silent onsite check

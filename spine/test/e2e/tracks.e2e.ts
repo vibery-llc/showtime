@@ -262,3 +262,39 @@ test("retrying a split after an oversized export inserts only one marker", async
   await page.locator("#applySection").click();
   await expect(page.locator("#sections button")).toHaveCount(2, { timeout: 1200 });
 });
+
+test("a browser audition lock never rewrites an assigned Mac stem role", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const stems = { "Rescue_Bass.wav": "music", "Guide.wav": "cue" };
+  const usb = { CQ18T: { "Rescue_Bass.wav": 13, "Guide.wav": 16 } };
+  await page.locator("#files").setInputFiles([
+    wav("Rescue_Bass.wav"), wav("Guide.wav"),
+    { ...manifest, buffer: Buffer.from(JSON.stringify({ stems, usb })) },
+  ]);
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("First verse");
+  await page.locator("#applySection").click();
+  expect(JSON.parse(await page.locator("#songText").inputValue())).toMatchObject({ stems, usb });
+});
+
+test("after natural playback ends the last section is editable", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav", 1)]);
+  await page.locator("#play").click();
+  await expect(page.locator("#elapsed")).toHaveText("0:01");
+  await expect(page.locator("#editSection")).toBeEnabled({ timeout: 1000 });
+});
+
+test("a Presenter key change detaches playback but retains applied edits for export", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav")]);
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("New intro");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#sections")).toContainText("New intro");
+  await page.route("**/api/presenter", r => r.fulfill({ json: { service: { items: [{ ...items[0], key: "A" }] } } }));
+  await expect(page.locator("#deck")).toBeHidden();
+  await expect(page.locator("#play")).toBeDisabled();
+  const drafts = await page.locator("textarea").evaluateAll(nodes => nodes.map(t => t.value));
+  expect(drafts.some(text => text.includes("New intro") && JSON.parse(text).key === "G")).toBe(true);
+});

@@ -43,6 +43,24 @@
     if (loaded.has(item.id)) load(loaded.get(item.id).files);
   }
 
+  // Keep only the edited text when the binding becomes invalid. Never reuse
+  // stems or enable playback under a different Presenter key.
+  function detach(saved) {
+    if (!saved?.draft) return;
+    const entry = el('details', '');
+    const label = [saved.title, saved.key].filter(Boolean).join(' · ');
+    entry.append(el('summary', 'Previous edits · ' + label));
+    const text = el('textarea', '');
+    text.readOnly = true;
+    text.value = saved.draft;
+    text.setAttribute('aria-label', label + ' song.json');
+    text.onfocus = () => text.select();
+    const download = el('button', 'Download song.json');
+    download.onclick = () => downloadSong(text.value);
+    entry.append(text, download);
+    $('detached').prepend(entry);
+  }
+
   function updateSet(items) {
     const next = items.filter(i => i.type === 'song').map(i => ({
       id: i.id, title: i.title, key: i.key || i.song?.key || ''
@@ -54,7 +72,10 @@
       songs = [{ id: null, title: 'Local rehearsal', key: '' }];
     }
     for (const [id, saved] of loaded) {
-      if (!songs.some(i => i.id === id && i.title === saved.title && i.key === saved.key)) loaded.delete(id);
+      if (!songs.some(i => i.id === id && i.title === saved.title && i.key === saved.key)) {
+        detach(saved);
+        loaded.delete(id);
+      }
     }
     const same = songs.find(i => i.id === selected?.id && i.title === selected.title && i.key === selected.key);
     if (!same) select(songs[0]);
@@ -113,7 +134,11 @@
       }
       if (request !== revision) return;
       song = { stems, duration, info, parts: sections(info.markers || [], duration) };
-      loaded.set(selected.id, { ...selected, files, duration, count: stems.length });
+      const previous = loaded.get(selected.id);
+      const reopening = previous?.files === files;
+      if (!reopening) detach(previous);
+      loaded.set(selected.id, { ...selected, files, duration, count: stems.length,
+        draft: reopening ? previous.draft : null });
       loop = null;
       $('notice').textContent = '';
       drawSet();
@@ -204,6 +229,7 @@
     $('elapsed').textContent = clock(t);
     $('loop').setAttribute('aria-pressed', !!loop);
     if (!song) return;
+    if (t >= song.duration) { offset = t; halt(); }
     $('seek').value = t;
     $('cursor').style.left = (100 * t / song.duration) + '%';
     const part = partAt(t);
@@ -214,7 +240,6 @@
     if ($('jump').selectedIndex !== index) $('jump').selectedIndex = index;
     $('current').textContent = part.label + ' · ' + clock(part.end - part.at) + (loop ? ' · Looping' : '');
     Array.from($('sections').children).forEach((node, n) => node.setAttribute('aria-current', song.parts[n] === part));
-    if (t >= song.duration) { offset = t; halt(); }
     if (started !== null) frame = requestAnimationFrame(tick);
   }
 
@@ -306,17 +331,20 @@
     if (!info.title && selected.id) info.title = selected.title;
     if (!info.key && selected.key) info.key = selected.key;
     for (const stem of song.stems) {
-      if (stem.locked) info.stems = { ...info.stems, [stem.name]: 'cue' };
+      if (stem.locked && !Object.hasOwn(info.stems || {}, stem.name)) info.stems = { ...info.stems, [stem.name]: 'cue' };
     }
     return JSON.stringify(info, null, 2) + '\n';
   }
 
-  $('exportSong').onclick = () => {
+  function downloadSong(text) {
     const link = el('a', '');
-    link.href = URL.createObjectURL(new Blob([$('songText').value], { type: 'application/json' }));
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     link.download = 'song.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+  $('exportSong').onclick = () => {
+    downloadSong($('songText').value);
     $('notice').textContent = 'Save song.json beside the WAVs. If the download is unavailable, copy the text below.';
   };
   $('songText').onfocus = () => $('songText').select();
@@ -363,6 +391,7 @@
         return;
       }
       const saved = loaded.get(selected.id);
+      saved.draft = manifest(parts);
       saved.files = [...saved.files.filter(f => f.name.toLowerCase() !== 'song.json'), file];
       song.parts = sections(parts, song.duration);
       loop = null;
@@ -419,6 +448,7 @@
   };
   window.addEventListener('pagehide', () => {
     loaded.clear();
+    $('detached').replaceChildren();
     select(songs[0]);
     if (audio) audio.close().catch(() => {});
     audio = null;

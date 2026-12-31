@@ -97,5 +97,6 @@ dd { margin: 0 0 8px }
   #sectionDialog { padding: 14px }
 }
 #copySong { margin: 10px 0; padding: 0; border: none; color: var(--muted); font-size: 14px }
-#songText { display: block; width: 100%; background: #101923; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px }
+#detached summary { color: var(--warn, #ffc078); overflow-wrap: anywhere }
+#detached textarea, #songText { display: block; width: 100%; background: #101923; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px }
 #removeSection[hidden] { display: none }
