@@ -41,6 +41,7 @@ static WindowKey frontWindow(pid_t pid) {
     Focus _focus;
     NSUInteger _generation;
     BOOL _choosing;
+    BOOL _loggedFrame;
 }
 
 - (instancetype)init {
@@ -120,6 +121,7 @@ static WindowKey frontWindow(pid_t pid) {
 
 - (void)blank {
     ++_generation;
+    _loggedFrame = NO;
     for (STFeed *feed in _feeds.copy) [self removeStream:feed.stream];
     _focus = (Focus){0};
     [self publish:nil];
@@ -147,11 +149,13 @@ static WindowKey frontWindow(pid_t pid) {
     for (STFeed *feed in _feeds) {
         if (feed.stream != stream) continue;
         CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
-        BOOL first = !feed.pixelBuffer;
         feed.pixelBuffer = status.integerValue == SCFrameStatusComplete && image
             && CVPixelBufferGetWidth(image) == 1920 && CVPixelBufferGetHeight(image) == 1080
             && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA ? (__bridge id)image : nil;
-        if (first && feed.pixelBuffer) blog(LOG_DEBUG, "[SHOWTIME Workspace] Received capture frame");
+        if (!_loggedFrame && feed.pixelBuffer) {
+            blog(LOG_INFO, "[SHOWTIME Workspace] First capture frame received");
+            _loggedFrame = YES;
+        }
         if (same(feed.key, _focus.active)) [self publish:feed];
     }
 }

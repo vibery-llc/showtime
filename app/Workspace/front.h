@@ -19,8 +19,11 @@ static inline WindowKey candidate(pid_t pid, NSArray *windows) {
         if (bounds) CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &rect);
         BOOL chrome = [info[(id)kCGWindowOwnerName] isEqual:@"Google Chrome"];
         if (!CGRectIsEmpty(controls)) {
-            if (!chrome || !CGRectContainsRect(rect, controls) ||
-                controls.origin.x != rect.origin.x + 10 || controls.origin.y != rect.origin.y + 13) break;
+            CGFloat x = controls.origin.x - rect.origin.x;
+            CGFloat y = controls.origin.y - rect.origin.y;
+            BOOL tabbed = x == 10 && y == 13;
+            BOOL popup = x == 6 && y == 6;
+            if (!chrome || !CGRectContainsRect(rect, controls) || !(tabbed || popup)) break;
         } else if (chrome && chromeControls(rect)) {
             controls = rect;
             continue;

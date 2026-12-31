@@ -40,3 +40,8 @@ For a 1920 × 1080 canvas, fit Workspace into 1600 × 900 at (0, 90).
 Place a separate 304 × 171 camera at (1616, 90). Avoid a tall title card.
 Check at 720p before recording. Source video is 1920 × 1080 up to 30 fps.
 Camera and microphone remain independent OBS inputs.
+
+Chrome may add a separate 66 × 20 title-bar control window. The selector
+recognizes the two observed layouts, at (10, 13) for tabbed windows and
+(6, 6) for popups. Other layouts may prevent switching. Other apps or agents
+can open tabs in an approved window. Prefer a dedicated standalone report.

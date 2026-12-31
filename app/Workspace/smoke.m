@@ -23,6 +23,10 @@ int main(int argc, char **argv) {
         popup[(id)kCGWindowBounds] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(200,200,66,20)));
         NSArray *unrelated = @[popup, page];
         assert(candidate(22, unrelated).window != 7929);
+        NSMutableDictionary *popupControls = controls.mutableCopy;
+        popupControls[(id)kCGWindowBounds] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(50,83,66,20)));
+        NSArray *standalone = @[popupControls, page];
+        assert(candidate(22, standalone).window == 7929);
         assert(argc == 3 && obs_startup("en-US", NULL, NULL));
         obs_module_t *module = NULL;
         assert(obs_open_module(&module, argv[1], argv[2]) == MODULE_SUCCESS);
