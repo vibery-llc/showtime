@@ -535,7 +535,7 @@ test("home hides the Tracks link without stranding an open Tracks station", asyn
   await expect(page.getByRole("link", { name: "Tracks" })).toHaveAttribute("aria-current", "page");
 });
 
-test("Enter stays in sharing rehearsal and station navigation with a pending scene", async ({ page }) => {
+test("Enter stays in sharing rehearsal and station navigation with a pending scene", async ({ page, context }) => {
   const address = await start(false);
   await page.goto(address.replace("panel.html", "status.html"));
   await page.getByRole("combobox", { name: "Production profile" }).selectOption("home");
@@ -557,6 +557,26 @@ test("Enter stays in sharing rehearsal and station navigation with a pending sce
     await expect(offer).toBeVisible({ timeout: 1000 });
     expect(writes).toEqual([]);
   }
+  // The focused answer can disappear when another station changes profile.
+  const settings = await context.newPage();
+  await settings.goto(address.replace("panel.html", "status.html"));
+  await page.bringToFront();
+  await page.locator(".sharing [data-mode=follow]").click();
+  await page.locator(".sharing .advance").click();
+  await expect(page.locator(".sharing [data-choice=no]")).toBeFocused();
+  const profile = settings.getByRole("combobox", { name: "Production profile" });
+  await profile.selectOption("worship");
+  await expect(page.locator(".sharing")).toHaveCount(0);
+  await profile.selectOption("home");
+  const hold = page.locator(".sharing [data-mode=hold]");
+  await expect(hold).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
+  const bounds = (await hold.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
+  expect(writes).toEqual([]);
   await page.locator("a[data-station=status]").press("Enter");
   await expect(page).toHaveURL(/status\.html/, { timeout: 2000 });
   expect(writes).toEqual([]);
