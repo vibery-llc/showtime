@@ -453,3 +453,84 @@ test("the Mac mixer choice starts and stops metering without restarting OBS or t
   select("");
   await expect.poll(capture, { timeout: 10000 }).toEqual({device: "", count: 0, state: "no-device"});
 });
+
+test("production profiles isolate the home rehearsal from the service and venue cues", async ({ page, context }) => {
+  const address = await start();
+  const settings = await context.newPage();
+  await page.goto(address);
+  await settings.goto(address.replace("panel.html", "status.html"));
+  const profile = settings.getByRole("combobox", { name: "Production profile" });
+  const rehearsal = page.getByRole("region", { name: "Sharing rehearsal" });
+  const button = (name: string) => rehearsal.getByRole("button", { name, exact: true });
+  await expect(profile).toHaveValue("worship");
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.locator("#pg .name")).not.toBeEmpty();
+  const program = await page.locator("#pg .name").innerText();
+  const writes: string[] = [];
+  context.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
+  await profile.selectOption("venue");
+  await expect(page.getByRole("heading", { name: "Cue list" })).toBeVisible();
+  await expect(page.locator("#stb-where")).toContainText("Cue list");
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.getByText("Planned · 3:00")).toBeVisible();
+  await profile.selectOption("home");
+  await settings.reload();
+  await expect(profile).toHaveValue("home");
+  await expect(page.getByRole("link", { name: "Tracks" })).toHaveCount(0);
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Hold")).toBeDisabled();
+  await button("Follow me").press("Enter");
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Hold").click();
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await button("Keep private").click();
+  await button("Next sample").click();
+  await expect(button("Include in replay")).toHaveCount(0);
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Blank");
+  await button("Camera").click();
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await button("Include in replay").click();
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Archive update");
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Blank");
+  await settings.evaluate(() => {
+    const picker = document.querySelector<HTMLSelectElement>("#production-profile")!;
+    for (const value of ["worship", "home"]) {
+      picker.value = value;
+      picker.dispatchEvent(new Event("change"));
+    }
+  });
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await profile.selectOption("worship");
+  await expect(page.getByRole("link", { name: "Tracks" })).toBeVisible();
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Run sheet" })).toBeVisible();
+  await profile.selectOption("home");
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await expect(button("Include in replay")).toBeVisible();
+  await page.locator("a[data-station=status]").click();
+  await profile.selectOption("venue");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Cue list" })).toBeVisible();
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.locator("#pg .name")).toHaveText(program);
+  expect(writes).toEqual([]);
+});
+
+test("home hides the Tracks link without stranding an open Tracks station", async ({ page, context }) => {
+  const address = await start();
+  await page.goto(address.replace("panel.html", "tracks.html"));
+  const settings = await context.newPage();
+  await settings.goto(address.replace("panel.html", "status.html"));
+  await settings.getByRole("combobox", { name: "Production profile" }).selectOption("home");
+  await expect(settings.getByRole("link", { name: "Tracks" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Tracks" })).toHaveAttribute("aria-current", "page");
+});

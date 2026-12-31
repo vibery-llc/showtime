@@ -44,7 +44,7 @@
   @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
   h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
   .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px; }
-  .stack > * + * { margin-top: 16px; }
+  .stack > :not(template) + * { margin-top: 16px; }
   .monitors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .monitors.single { grid-template-columns: 1fr; }
   .monitor { position: relative; border-radius: 10px; overflow: hidden; border: 3px solid var(--hairline); background: #000; aspect-ratio: 16 / 9; }
@@ -105,13 +105,22 @@
   #names input { width: 100%; min-height: 34px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--control-border); background: var(--ground); color: var(--ink); font: 14px var(--sans); }
   #names .bad { color: var(--warn); font-size: 12px; }
   #names-problems { color: var(--warn); padding-left: 18px; }
+  .sharing { border-color: var(--brand); }
+  .sharing .bar { gap: 6px; }
+  .sharing h2 { color: var(--ok); margin-bottom: 0; }
+  .sharing p { margin: 6px 0 10px; color: var(--ink-muted); }
+  .sharing button { flex: 1 auto; padding: 0 10px; }
+  .sharing button[aria-pressed=true] { background: var(--brand); border-color: var(--ok); }
+  .sharing .picture { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; background: var(--ground); padding: 10px; margin-top: 10px; border-radius: 6px; }
+  .sharing .picture strong { color: var(--ok); }
+  .sharing .question { border-left: 2px solid var(--warn); padding-left: 10px; }
   #note { padding: 10px 16px; background: #3b2a10; color: var(--warn); }
 </style>
 
 <div id="showtime-bar" data-station="cameras"></div>
 <script src="topbar.js"></script>
 <header>
-  <span class="brand"><small>Cameras · Service Panel spike</small></span>
+  <span class="brand"><small id="workspace">Cameras · Worship</small></span>
   <span id="title"></span>
   <span id="health"><span class="lamp"></span>Connecting…</span>
   <span class="chip" id="decider" title="What suggests takes">Rules</span>
@@ -154,10 +163,31 @@
   </div>
 
   <div class="stack">
+    <template id="sharing-template">
+      <section class="card sharing" aria-label="Sharing rehearsal">
+        <h2>Sharing rehearsal</h2>
+        <p>Sample windows only. These controls do not capture your screen or change OBS.</p>
+        <div class="bar" role="group" aria-label="Simulated source">
+          <button type="button" data-mode="camera">Camera</button>
+          <button type="button" data-mode="follow">Follow me</button>
+          <button type="button" data-mode="hold">Hold</button>
+        </div>
+        <div class="picture" role="status"><span>Simulated output</span><strong></strong></div>
+        <p class="explanation"></p>
+        <div class="question" hidden>
+          <p>Include Archive terminals in this replay?</p>
+          <div class="bar">
+            <button type="button" data-choice="yes">Include in replay</button>
+            <button type="button" data-choice="no">Keep private</button>
+          </div>
+        </div>
+        <button type="button" class="advance" hidden>Next sample</button>
+      </section>
+    </template>
     <section class="card">
-      <h2>Run sheet</h2>
+      <h2 id="order-title">Run sheet</h2>
       <div class="runrow"><div><div class="muted">Now</div><div class="now" id="now">Not started</div></div><div class="left" id="left"></div></div>
-      <div class="runrow" style="margin-top:8px"><div><span class="muted">Next </span><b id="nexttitle">—</b></div></div>
+      <div class="runrow" style="margin-top:8px"><div><span class="muted">Next </span><b id="nexttitle">—</b></div><span class="muted" id="cue-length" hidden></span></div>
     </section>
     <section class="card">
       <h2>Suggested takes <span class="muted">· Enter accepts the first · Esc dismisses</span></h2>
@@ -405,7 +435,12 @@
     $('left').className = 'left' + (c && c.leftSeconds < 0 ? ' over' : '');
     $('nexttitle').textContent = n ? n.title : '—';
     // On the last part Next ends the run, which records when that part ended.
-    if (!$('next').hasAttribute('data-armed')) $('next').textContent = c ? (n ? 'Next part ▸' : 'End the service ▸') : n ? 'Start: ' + n.title : 'Next part ▸';
+    var profile = window.ShowtimeBar.profile();
+    $('cue-length').hidden = profile !== 'venue' || !n;
+    $('cue-length').textContent = n ? 'Planned · ' + mmss(n.plannedSeconds) : '';
+    var next = profile === 'venue' ? 'Next cue ▸' : 'Next part ▸';
+    var end = profile === 'worship' ? 'End the service ▸' : 'End the show ▸';
+    if (!$('next').hasAttribute('data-armed')) $('next').textContent = c ? (n ? next : end) : n ? 'Start: ' + n.title : next;
     $('next').disabled = !n && !c;
   }
 
@@ -672,7 +707,7 @@
     var n = rd && rd.next, c = rd && rd.current;
     if (!n && !c) return null;
     nextArmed = { from: c ? c.itemId : null, target: n ? n.itemId : null };
-    return 'Press again: ' + (n ? (c ? 'next is ' : 'start with ') + n.title : 'end the service');
+    return 'Press again: ' + (n ? (c ? 'next is ' : 'start with ') + n.title : (window.ShowtimeBar.profile() === 'worship' ? 'end the service' : 'end the show'));
   }, function () {
     var armed = nextArmed || {}; nextArmed = null;
     var c = rd && rd.current, n = rd && rd.next;
@@ -683,11 +718,13 @@
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     // A held key can outlive its button and repeat on the global suggestion shortcut.
     if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
+    if (e.target.closest('.sharing')) return;
     if (e.key === 'Enter' && suggestions[0] && !(e.target.tagName === 'BUTTON' && e.target !== document.body)) { e.preventDefault(); accept(suggestions[0]); }
     if (e.key === 'Escape' && suggestions[0]) dismiss(suggestions[0]);
   });
 
   function tick() { $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  window.addEventListener('showtime:profile', drawRun);
   tick(); setInterval(tick, 1000);
   pollKeys(); pollHealth(); pollRundown(); pollCalls(); drawDecider();
   setInterval(pollCalls, 10000);
@@ -700,3 +737,4 @@
   setInterval(function () { offer(Takes.timing(context())); prune(); }, 5000);
 })();
 </script>
+<script type="module" src="sharing-rehearsal.js"></script>

@@ -22,6 +22,38 @@
   try { if (token) localStorage.setItem('kit-remote:token', token); else token = localStorage.getItem('kit-remote:token') || ''; } catch (e) {}
   var view = null, changing = false, modeRevision = 0;
 
+  // A station preference for this browser, independent of the shared OBS mode.
+  var profileKey = 'showtime:production-profile';
+  function profile() {
+    try {
+      var value = localStorage.getItem(profileKey);
+      if (value === 'venue' || value === 'home') return value;
+    } catch (e) {}
+    return 'worship';
+  }
+  function refreshProfile() {
+    var value = profile();
+    var picker = document.getElementById('production-profile');
+    if (picker) picker.value = value;
+    var tracks = document.querySelector('.stb a[data-station="tracks"]');
+    if (tracks) tracks.hidden = value === 'home' && !tracks.hasAttribute('aria-current');
+    drawOrder(view && view.service || {});
+    window.dispatchEvent(new CustomEvent('showtime:profile', { detail: value }));
+  }
+  window.addEventListener('storage', function (event) {
+    if (event.key === profileKey || event.key === null) refreshProfile();
+  });
+  window.addEventListener('pageshow', refreshProfile);
+  document.addEventListener('DOMContentLoaded', function () {
+    var picker = document.getElementById('production-profile');
+    if (picker) picker.addEventListener('change', function () {
+      try { localStorage.setItem(profileKey, picker.value); }
+      catch (e) { say('Could not save this profile. Check browser storage.'); }
+      refreshProfile();
+    });
+    refreshProfile();
+  });
+
   function svg(path, size) {
     return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
   }
@@ -142,6 +174,21 @@
     });
   }
 
+  function drawOrder(s) {
+    var where = document.getElementById('stb-where'), now = document.getElementById('stb-now');
+    if (where && now) {
+      if (s.now) {
+        where.textContent = (profile() === 'venue' ? 'Cue · ' : 'Now · ') + s.now.number + ' of ' + s.count;
+        now.innerHTML = '';
+        now.appendChild(document.createTextNode(s.now.title));
+        if (s.next) { var i = document.createElement('i'); i.textContent = ' · next: ' + s.next.title; now.appendChild(i); }
+      } else {
+        where.textContent = (profile() === 'venue' ? 'Cue list' : profile() === 'home' ? 'Run sheet' : 'Service order') + (s.count ? ' · ' + s.count + ' items' : '');
+        now.textContent = s.over ? (profile() === 'worship' ? 'The service is over' : 'The show is over') : s.next ? 'Not started · first: ' + s.next.title : 'Not started';
+      }
+    }
+  }
+
   function apply(data) {
     var remoteChange = !changing && view && view.mode !== data.mode;
     view = data;
@@ -162,18 +209,7 @@
         + ' Applies to all stations. Switching modes does not start or stop streaming. Safe scene, Presenter and lighting remain active.';
       mode.setAttribute('aria-label', mode.textContent + '. ' + mode.title);
     }
-    var s = data.service || {}, where = document.getElementById('stb-where'), now = document.getElementById('stb-now');
-    if (where && now) {
-      if (s.now) {
-        where.textContent = 'Now · ' + s.now.number + ' of ' + s.count;
-        now.innerHTML = '';
-        now.appendChild(document.createTextNode(s.now.title));
-        if (s.next) { var i = document.createElement('i'); i.textContent = ' · next: ' + s.next.title; now.appendChild(i); }
-      } else {
-        where.textContent = 'Service order' + (s.count ? ' · ' + s.count + ' items' : '');
-        now.textContent = s.over ? 'The service is over' : s.next ? 'Not started · first: ' + s.next.title : 'Not started';
-      }
-    }
+    drawOrder(data.service || {});
     var stream = document.getElementById('stb-stream');
     if (stream) {
       var on = data.stream && data.stream.streaming;
@@ -198,6 +234,7 @@
   }
 
   window.ShowtimeBar = {
+    profile: profile,
     twoPress: twoPress,
     view: function () { return view; },
     refresh: poll,
