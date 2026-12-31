@@ -11,6 +11,18 @@ int main(int argc, char **argv) {
         assert(candidate(22, @[report]).window == 77);
         NSArray *covered = @[panel, report];
         assert(candidate(22, covered).window == 0);
+        NSDictionary *controls = @{(id)kCGWindowOwnerPID:@22, (id)kCGWindowLayer:@0,
+            (id)kCGWindowNumber:@7945, (id)kCGWindowOwnerName:@"Google Chrome",
+            (id)kCGWindowBounds:CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(54,90,66,20)))};
+        NSDictionary *page = @{(id)kCGWindowOwnerPID:@22, (id)kCGWindowLayer:@0,
+            (id)kCGWindowNumber:@7929, (id)kCGWindowOwnerName:@"Google Chrome",
+            (id)kCGWindowBounds:CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(44,77,1401,901)))};
+        NSArray *chrome = @[controls, page];
+        assert(candidate(22, chrome).window == 7929);
+        NSMutableDictionary *popup = controls.mutableCopy;
+        popup[(id)kCGWindowBounds] = CFBridgingRelease(CGRectCreateDictionaryRepresentation(CGRectMake(200,200,66,20)));
+        NSArray *unrelated = @[popup, page];
+        assert(candidate(22, unrelated).window != 7929);
         assert(argc == 3 && obs_startup("en-US", NULL, NULL));
         obs_module_t *module = NULL;
         assert(obs_open_module(&module, argv[1], argv[2]) == MODULE_SUCCESS);

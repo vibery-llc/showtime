@@ -8,8 +8,7 @@ OBS_DECLARE_MODULE()
 
 enum { MaxWindows = 2 };
 
-static WindowKey frontWindow(void) {
-    pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+static WindowKey frontWindow(pid_t pid) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     return candidate(pid, windows);
@@ -88,8 +87,16 @@ static WindowKey frontWindow(void) {
     int count = 0;
     for (STFeed *feed in _feeds) keys[count++] = feed.key;
     WindowKey previous = _focus.active;
-    follow(&_focus, frontWindow(), keys, count, os_gettime_ns() / 1000000);
+    pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    WindowKey front = {0};
+    for (STFeed *feed in _feeds) {
+        if (feed.key.pid != pid) continue;
+        front = frontWindow(pid);
+        break;
+    }
+    follow(&_focus, front, keys, count, os_gettime_ns() / 1000000);
     if (same(previous, _focus.active)) return;
+    blog(LOG_INFO, "[SHOWTIME Workspace] Switched to approved window");
     for (STFeed *feed in _feeds)
         if (same(feed.key, _focus.active)) [self publish:feed];
 }
@@ -140,9 +147,11 @@ static WindowKey frontWindow(void) {
     for (STFeed *feed in _feeds) {
         if (feed.stream != stream) continue;
         CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
+        BOOL first = !feed.pixelBuffer;
         feed.pixelBuffer = status.integerValue == SCFrameStatusComplete && image
             && CVPixelBufferGetWidth(image) == 1920 && CVPixelBufferGetHeight(image) == 1080
             && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA ? (__bridge id)image : nil;
+        if (first && feed.pixelBuffer) blog(LOG_DEBUG, "[SHOWTIME Workspace] Received capture frame");
         if (same(feed.key, _focus.active)) [self publish:feed];
     }
 }
@@ -172,6 +181,7 @@ static WindowKey frontWindow(void) {
         return;
     }
     [_feeds addObject:feed];
+    blog(LOG_INFO, "[SHOWTIME Workspace] Approved window for this session");
     __weak STWorkspace *owner = self;
     [feed.stream startCaptureWithCompletionHandler:^(NSError *failure) {
         if (failure) dispatch_async(dispatch_get_main_queue(), ^{
@@ -200,6 +210,7 @@ static WindowKey frontWindow(void) {
                 SCRunningApplication *app = window.owningApplication;
                 if (!app || window.windowLayer != 0 || !window.isOnScreen ||
                     ![@[@"com.mitchellh.ghostty", @"com.google.Chrome"] containsObject:app.bundleIdentifier]) continue;
+                if ([app.bundleIdentifier isEqual:@"com.google.Chrome"] && chromeControls(window.frame)) continue;
                 BOOL exists = NO;
                 for (STFeed *feed in self->_feeds) if (feed.key.window == window.windowID) exists = YES;
                 if (exists) continue;
