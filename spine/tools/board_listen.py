@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Read one bounded multichannel snapshot into memory. See board_listen.md."""
 import argparse
+from array import array
 import concurrent.futures
 import json
 import math
+from operator import mul
 import os
 from pathlib import Path
 import re
 import select
+from statistics import median
 import subprocess
 import sys
 import time
@@ -124,31 +127,88 @@ def measure(raw, width, rate, count):
             "integrated_lufs": loudness if loudness is not None and loudness > -70 else None}
 
 
+def samples(raw, width):
+    if width == 3:
+        # Left-align signed 24-bit little-endian samples in 32 bits.
+        padded = bytearray(len(raw) // 3 * 4)
+        for b in range(3):
+            padded[b+1::4] = raw[b::3]
+        raw = padded
+    values = array("h" if width == 2 else "i", raw)
+    if sys.byteorder == "big":
+        values.byteswap()
+    return values
+
+
+def stereo_shape(raw, width):
+    """Signed normalized dot product and loss of (L+R)/2 vs stereo RMS."""
+    pair = samples(raw, width)
+    left, right = pair[::2], pair[1::2]
+    ll = sum(map(mul, left, left))
+    rr = sum(map(mul, right, right))
+    lr = sum(map(mul, left, right))
+    correlation = round(lr / math.sqrt(ll * rr), 4) if ll and rr else None
+    # Use integer powers until division. Floor the power ratio at -120 dB
+    # so a perfect null is representable in JSON.
+    loss = None
+    if ll + rr:
+        ratio = (ll + rr + 2 * lr) / (2 * (ll + rr))
+        loss = -10 * math.log10(max(1e-12, ratio))
+    return {"correlation": correlation, "fold_down_loss_db": loss}
+
+
+def pulse_timing(raw, width, rate):
+    """Count separated excursions in the 10 ms peak envelope."""
+    values = samples(raw, width)
+    step = rate // 100
+    peaks = [max(map(abs, values[i:i+step])) for i in range(0, len(values), step)]
+    # Require a quiet background, with hits at least 12 dB above it,
+    # within 18 dB of the strongest hit and at least -60 dBFS.
+    threshold = max(4 * median(peaks), max(peaks) / 8, 2 ** (8 * values.itemsize - 1) / 1000)
+    hits = []
+    last = -10
+    for i, peak in enumerate(peaks):
+        if peak >= threshold:
+            if i - last >= 6:  # Require 50 ms of quiet between hits.
+                hits.append(i)
+            last = i
+    interval = regularity = None
+    if len(hits) >= 4:
+        gaps = [b - a for a, b in zip(hits, hits[1:])]
+        typical = median(gaps)
+        interval = typical * 10
+        regularity = round(max(0, 1 - max(abs(g - typical) for g in gaps) / typical), 3)
+    return {"pulse_count": len(hits), "median_interval_ms": interval, "regularity": regularity}
+
+
 def report(pcm, width, patch, click_only):
     buses = patch["buses"]
     count = patch["channels"]
     rate = patch["rate"]
     frames = len(pcm) // (count * width)
 
+    mono = {ids[0] for ids in buses.values() if len(ids) == 1}
+
     def channel(i):
         # Copy the requested bytes in order. Never downmix a multichannel device.
         raw = bytearray(frames * width)
         for b in range(width):
             raw[b::width] = pcm[(i-1)*width+b::count*width]
-        return measure(raw, width, rate, 1)
+        level = measure(raw, width, rate, 1)
+        return level, pulse_timing(raw, width, rate) if i in mono else {}
 
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        levels = list(pool.map(channel, range(1, count+1)))
+        levels, timings = zip(*pool.map(channel, range(1, count+1)))
     groups = {}
     for name, ids in buses.items():
         if len(ids) == 1:
-            reading = levels[ids[0]-1]
+            reading = {**levels[ids[0]-1], **timings[ids[0]-1]}
         else:
             pair = bytearray(frames*width*2)
             for side, i in enumerate(ids):
                 for b in range(width):
                     pair[side*width+b::2*width] = pcm[(i-1)*width+b::count*width]
-            reading = measure(pair, width, rate, 2)
+            reading = {**measure(pair, width, rate, 2), **stereo_shape(pair, width)}
         groups[name] = {"channels": ids, **reading}
 
     def above_floor(level):
@@ -164,6 +224,8 @@ def report(pcm, width, patch, click_only):
         if not above_floor(reading):
             notes.append(f"{name} below -60 dBFS peak. Check source and patch if expected")
         elif len(reading["channels"]) == 2:
+            if reading["fold_down_loss_db"] >= 10:
+                notes.append(f"{name} loses {reading['fold_down_loss_db']:g} dB in mono. Check for cancellation")
             for channel in reading["channels"]:
                 if not above_floor(levels[channel - 1]):
                     notes.append(f"{name} channel {channel} below -60 dBFS while its partner has signal")
