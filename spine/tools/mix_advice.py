@@ -51,7 +51,8 @@ def advise(rows, ceiling, name="stream"):
         peak = level(row["buses"][name]["true_peak_dbtp"])
         if left_rms is None or right_rms is None or min(left_rms, right_rms) < -60 or peak is None:
             raise ValueError("Insufficient stereo signal. Verify both sides with known program and retest")
-        differences.append(left_rms - right_rms)
+        # Match astats precision so e.g. -31.8 minus -37.8 reaches exactly 6 dB.
+        differences.append(round(left_rms - right_rms, 6))
         peaks.append(peak)
 
     notes = []

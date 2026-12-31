@@ -43,6 +43,17 @@ class Capture(unittest.TestCase):
             self.assertIn(":4", start.call_args.args[0])
             start.return_value.__enter__.return_value.kill.assert_called_once()
 
+    def test_six_db_boundary_at_astats_precision(self):
+        def compare(left, right):
+            row = {"channels": [{"channel": 1, "rms_dbfs": left}, {"channel": 2, "rms_dbfs": right}],
+                   "buses": {"stream": {"channels": [1, 2], "true_peak_dbtp": -28.8}},
+                   "board": "avantis", "live": False, "read_at": 100, "rate": 48000, "frames": 144000}
+            return mix_advice.advise([dict(row, source=name) for name in ("a.wav", "b.wav")], -3)["notes"]
+
+        self.assertTrue(compare(-31.8, -37.8))
+        self.assertTrue(compare(-37.8, -31.8))
+        self.assertEqual(compare(-31.8, -37.799999), [])
+
     def test_bad_patch(self):
         for ids in ([0], [25], [True], [1, 1], [3, 2, 1], [6]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
