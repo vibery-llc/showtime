@@ -34,6 +34,8 @@ struct ShowtimeApp: App {
             .toolbar { PresenterToolbar(screens: screens) }
         }
         .defaultSize(width: 1440, height: 900)
+        Window("Mix Check", id: "mix-check") { MixCheck() }
+            .defaultSize(width: 740, height: 590)
         Settings { MacSettings(spine: spine, screens: screens) }
         MenuBarExtra {
             ServiceControls(spine: spine)
@@ -46,6 +48,7 @@ struct ShowtimeApp: App {
             if let problem = screens.problem { Text("⚠ \(problem)") }
             Divider()
             OpenPresenterButton()
+            OpenMixCheck()
             Button("Open Service Panel") { NSApp.activate(ignoringOtherApps: true); NSApp.windows.first { $0.title == "SHOWTIME" }?.makeKeyAndOrderFront(nil) }
             Button("Open Stage app in browser") { if let u = spine.url(page: "stage.html") { NSWorkspace.shared.open(u) } }
             Divider()

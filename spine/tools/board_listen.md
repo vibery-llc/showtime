@@ -2,6 +2,15 @@
 
 Run from `spine/` with Python 3.12+ and ffmpeg (astats and ebur128). An agent can run the same commands and read one JSON object per invocation. Allow microphone access to the terminal only when using live input. The listener reads audio into memory, closes its capture, then measures each channel. It sends no controls, plays no sound, and writes no recordings.
 
+## Standalone Mac app
+
+Choose **Open Mix Check** from the SHOWTIME menu bar or Mac settings. To run only this window without starting the service panel, build from the repository root with `bash app/Showtime/build.sh`, then run `open -n app/Showtime/build/SHOWTIME.app --args --mix-check`. The signed bundle includes the listener scripts. Install Python 3.12+ and ffmpeg in the usual Homebrew bin directory on that Mac.
+
+- Start in **WAV file** with a 16, 24 or 32-bit integer PCM export. Load a matching JSON patch if the file differs from the rehearsal map. Analysis covers the first 1–8 seconds. A stereo recording measures only the printed mix.
+- For **Live input**, confirm the physical tap and select a uniquely named device. Verify the patch against the operator's receive list before measuring. The app checks format and slot ranges. A valid file with the wrong labels can still misidentify signals. Microphone permission is required for live checks.
+- At an Avantis rehearsal, use the existing Dante receiver. Record the rate, channel count, slot numbers and pre/post-fader and FX tap points locally. Select **Avantis**, choose the matching JSON and compare a quiet window with an identified channel active during soundcheck. Compare its onset and side with the desk meters and repeat for the program pair. Leave any unavailable taps unverified. Do not repatch the console or subscriptions.
+- Read the snapshot timestamp, peak, true peak and integrated loudness for each mapped bus. A dash means the measure is unavailable. A short reading cannot establish whole-service loudness, rule out distortion upstream or prove in-ear isolation. The window does not play audio, move faders or operate OBS.
+
 ## CQ-18T over USB
 
 ```sh
