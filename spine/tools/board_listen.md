@@ -45,3 +45,19 @@ Supply distinct mono slots or ordered left/right pairs. Supported input widths a
 - On capture failure, stalled or short input, patch mismatch or all channels below −60 dBFS peak, expect a nonzero exit and an `error` object. Argument errors go to stderr. A valid measurement can still contain warnings or a detected signal in the stream.
 
 Run `python3 -B tools/test_board_listen.py` for offline synthetic tests.
+
+## Compare local snapshots
+
+Choose two or more independent 3–8 second windows of comparable program material from the same session and verified patch. Save each successful listener JSON object locally. Keep device names and paths private. For WAV input, use separate excerpts because each invocation starts at frame zero. For live readings, supply snapshots from one input in chronological order. The comparison reads JSON only. It never opens a device, plays audio, contacts the mixer or uploads data.
+
+```sh
+python3 tools/mix_advice.py --bus track1 --ceiling-dbtp -3 a.json b.json
+```
+
+Select an ordered stereo bus (default `stream`) and your own peak ceiling in tenths of a dBTP at or below zero. The example ceiling is illustrative. The output includes a window count and a list of notes.
+
+- A side at least 6 dB higher in RMS **in every window** prompts a routing and pan check. This heuristic can also flag deliberately wide arrangements. Verify with equal signals off-air.
+- Any true peak over the ceiling prompts a check against the highest observed peak. The difference estimates the linear attenuation needed for that peak at that tap. Dynamics, downstream processing and future peaks can change the result. Lowering the output cannot undo earlier clipping.
+- An empty list means neither check fired. These windows cannot establish overall mix quality, a particular source's contribution to a bus, or a safe fader setting. Retest new excerpts separately after any operator changes.
+
+Short windows, repeated WAV paths, overlapping live windows, patch changes, click-only checks or either side below −60 dBFS RMS return an error. The tool cannot detect copied excerpts with different names, old sessions or physical routing changes. Use fresh, unedited observations and verify the tap before comparing.
