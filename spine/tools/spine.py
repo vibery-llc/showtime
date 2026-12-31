@@ -79,6 +79,7 @@ FRAME_KEEP = 0.6                 # seconds a frame is shared between panels befo
 remote.FILES["/obs/pages/panel.html"] = ("obs/pages/panel.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/takes.js"] = ("obs/pages/takes.js", "text/javascript; charset=utf-8")
 # The one app: the top bar every station shares, and the Status station (tools/station.py).
+remote.FILES["/obs/pages/sharing-rehearsal.js"] = ("obs/pages/sharing-rehearsal.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/topbar.js"] = ("obs/pages/topbar.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/status-rows.js"] = ("obs/pages/status-rows.js", "text/javascript; charset=utf-8")

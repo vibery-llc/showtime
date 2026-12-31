@@ -49,6 +49,11 @@ html.showtime-status body { margin: 0; background: var(--ground); color: var(--i
   padding-bottom: 16px;
   border-bottom: 1px solid var(--desk-line);
 }
+.desk .profile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--desk-quiet); font-size: .875rem; }
+.desk .profile select {
+  border: 1px solid var(--hairline); border-radius: 8px; background: var(--surface); color: var(--desk-text);
+  min-height: 40px; padding: 0 10px; font: inherit; font-weight: 600; cursor: pointer;
+}
 .desk h1 { margin: 0; font-size: 1.65rem; letter-spacing: -.025em; line-height: 1.25; }
 .desk h2, .desk .timestamp, .desk #clear, .desk button { display: flex; align-items: center; gap: 8px; }
 .desk h2 { margin: 0 0 12px; font-size: 1.14rem; font-weight: 640; }

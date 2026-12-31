@@ -453,3 +453,140 @@ test("the Mac mixer choice starts and stops metering without restarting OBS or t
   select("");
   await expect.poll(capture, { timeout: 10000 }).toEqual({device: "", count: 0, state: "no-device"});
 });
+
+test("production profiles isolate the home rehearsal from the service and venue cues", async ({ page, context }) => {
+  const address = await start();
+  const settings = await context.newPage();
+  await page.goto(address);
+  await settings.goto(address.replace("panel.html", "status.html"));
+  const profile = settings.getByRole("combobox", { name: "Production profile" });
+  const rehearsal = page.getByRole("region", { name: "Sharing rehearsal" });
+  const button = (name: string) => rehearsal.getByRole("button", { name, exact: true });
+  await expect(profile).toHaveValue("worship");
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.locator("#pg .name")).not.toBeEmpty();
+  const program = await page.locator("#pg .name").innerText();
+  const writes: string[] = [];
+  context.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
+  await profile.selectOption("venue");
+  await expect(page.getByRole("heading", { name: "Cue list" })).toBeVisible();
+  await expect(page.locator("#stb-where")).toContainText("Cue list");
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.getByText("Planned · 3:00")).toBeVisible();
+  await profile.selectOption("home");
+  await settings.reload();
+  await expect(profile).toHaveValue("home");
+  await expect(page.getByRole("link", { name: "Tracks" })).toHaveCount(0);
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Hold")).toBeDisabled();
+  await button("Follow me").press("Enter");
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Hold").click();
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await button("Keep private").click();
+  await button("Next sample").click();
+  await expect(button("Include in replay")).toHaveCount(0);
+  await expect(rehearsal).toContainText("Studio review");
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Blank");
+  await button("Camera").click();
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await button("Include in replay").click();
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Archive update");
+  await button("Next sample").click();
+  await expect(rehearsal).toContainText("Blank");
+  await settings.evaluate(() => {
+    const picker = document.querySelector<HTMLSelectElement>("#production-profile")!;
+    for (const value of ["worship", "home"]) {
+      picker.value = value;
+      picker.dispatchEvent(new Event("change"));
+    }
+  });
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await profile.selectOption("worship");
+  await expect(page.getByRole("link", { name: "Tracks" })).toBeVisible();
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Run sheet" })).toBeVisible();
+  await profile.selectOption("home");
+  await expect(button("Camera")).toHaveAttribute("aria-pressed", "true");
+  await button("Follow me").click();
+  await button("Next sample").click();
+  await expect(button("Include in replay")).toBeVisible();
+  await page.locator("a[data-station=status]").click();
+  await profile.selectOption("venue");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Cue list" })).toBeVisible();
+  await expect(rehearsal).toHaveCount(0);
+  await expect(page.locator("#pg .name")).toHaveText(program);
+  expect(writes).toEqual([]);
+});
+
+test("home hides the Tracks link without stranding an open Tracks station", async ({ page, context }) => {
+  const address = await start();
+  await page.goto(address.replace("panel.html", "tracks.html"));
+  const settings = await context.newPage();
+  await settings.goto(address.replace("panel.html", "status.html"));
+  await settings.getByRole("combobox", { name: "Production profile" }).selectOption("home");
+  await expect(settings.getByRole("link", { name: "Tracks" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Tracks" })).toHaveAttribute("aria-current", "page");
+});
+
+test("Enter stays in sharing rehearsal and station navigation with a pending scene", async ({ page, context }) => {
+  const address = await start(false);
+  await page.goto(address.replace("panel.html", "status.html"));
+  await page.getByRole("combobox", { name: "Production profile" }).selectOption("home");
+  await page.goto(address);
+  await expect(page.locator("#scenenote")).toContainText("Program");
+  const writes: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" && /\/api\/(scene|camera|press|take|rundown)$/.test(r.url())) writes.push(r.url()); });
+  await page.evaluate(() => {
+    (window as any).showtimeHeard("Go to Closing.", true);
+    // Like macOS WebKit, deliver the click without focusing the button on mouse down.
+    document.querySelector(".sharing")!.addEventListener("mousedown", e => e.preventDefault());
+  });
+  const offer = page.locator("#suggestions .go").first();
+  await expect(offer).toBeVisible();
+  for (const label of ["Follow me", "Hold", "Follow me", "Next sample", "Camera"]) {
+    const button = page.locator(".sharing").getByRole("button", { name: label, exact: true });
+    await button.click();
+    await page.keyboard.press("Enter");
+    await expect(offer).toBeVisible({ timeout: 1000 });
+    expect(writes).toEqual([]);
+  }
+  // The focused answer can disappear when another station changes profile.
+  const settings = await context.newPage();
+  await settings.goto(address.replace("panel.html", "status.html"));
+  await page.bringToFront();
+  await page.locator(".sharing [data-mode=follow]").click();
+  await page.locator(".sharing .advance").click();
+  await expect(page.locator(".sharing [data-choice=no]")).toBeFocused();
+  const profile = settings.getByRole("combobox", { name: "Production profile" });
+  await profile.selectOption("worship");
+  await expect(page.locator(".sharing")).toHaveCount(0);
+  await profile.selectOption("home");
+  const hold = page.locator(".sharing [data-mode=hold]");
+  await expect(hold).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
+  const bounds = (await hold.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
+  expect(writes).toEqual([]);
+  // Switching to Home can also hide a focused Tracks link.
+  await profile.selectOption("venue");
+  const tracks = page.locator("a[data-station=tracks]");
+  await tracks.focus();
+  await expect(tracks).toBeFocused();
+  await profile.selectOption("home");
+  await expect(tracks).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
+  await page.locator("a[data-station=status]").press("Enter");
+  await expect(page).toHaveURL(/status\.html/, { timeout: 2000 });
+  expect(writes).toEqual([]);
+});
