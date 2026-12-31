@@ -78,15 +78,16 @@ test('malformed input fails closed and results never echo page data', () => {
 })
 
 test('resolver receives only project signals and cannot authorize a conflict', () => {
-  let called = false
+  let inputs
   const observe = createDirector(catalog, (turn, projects) => {
-    called = true
-    assert.equal(turn.messageText, '')
-    assert.doesNotMatch(JSON.stringify([turn, projects]), /Three checks|\/pull|allow/)
+    inputs = [turn, projects]
     return {status:'resolved', resolved:'beta'}
   })
-  assert.equal(observe(report).action, 'hold')
-  assert.ok(called)
+  const result = observe(report)
+  assert.equal(result.action, 'hold')
+  assert.equal(result.reason, 'unresolved-project')
+  assert.equal(inputs[0].messageText, '')
+  assert.doesNotMatch(JSON.stringify(inputs), /Three checks|\/pull|allow/)
   assert.equal(createDirector(catalog, () => {throw Error('offline')})(report).action, 'hold')
 })
 
@@ -132,4 +133,33 @@ test('a repeated revision cannot change URL and carry the prior show result', ()
   const observe = start()
   observe(report)
   assert.equal(observe({...report, url:'https://example.org'}).current, null)
+})
+
+test('long unbroken build output does not stall the decision loop', () => {
+  const observe = start()
+  const text = 'a'.repeat(32000)
+  const began = performance.now()
+  assert.equal(observe({...terminal, text}).action, 'show')
+  assert.ok(performance.now() - began < 1000, 'inspection exceeded one second')
+  assert.equal(observe({...terminal, revision:2, text:text + '@example.test'}).action, 'conceal')
+})
+
+test('embedded credentials in connection strings conceal the simulated frame', () => {
+  for (const text of ['DATABASE_URL=postgres://admin:example@localhost:5432/db',
+    'redis://:example@cache:6379', 'https://example@localhost/project']) {
+    assert.equal(start()({...terminal, text}).action, 'conceal')
+  }
+})
+
+test('a resolver failure cannot generate a misleading Archive question', async () => {
+  const {readFile} = await import('node:fs/promises')
+  const {replay} = await import('./rehearsal/replay.mjs')
+  const read = file => readFile(new URL(file, import.meta.url), 'utf8')
+  const events = (await read('./sample.jsonl')).trim().split('\n').map(line => JSON.parse(line))
+  const scopes = JSON.parse(await read('./scope.example.json'))
+  for (const allow of [false, true]) {
+    assert.throws(() => replay(scopes, events, () => {throw Error('offline')}, allow), /Unexpected rehearsal/)
+    assert.throws(() => replay(scopes, events, () => ({status:'missing'}), allow), /Unexpected rehearsal/)
+    assert.equal(replay(scopes, events, undefined, allow).filter(e => e.prompt).length, allow ? 0 : 1)
+  }
 })

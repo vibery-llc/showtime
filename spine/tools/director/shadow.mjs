@@ -65,7 +65,7 @@ function classify(event, projects, resolve) {
   return {project:project.id, category, reason:project.allow.includes(category) ? 'in-scope' : 'outside-scope'}
 }
 
-const sensitiveText = /\b(?:password|passphrase|authorization|api[ -]?key|token|secret|private key|bank account|credit card)\b|\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i
+const sensitiveText = /\b(?:password|passphrase|authorization|api[ -]?key|token|secret|private key|bank account|credit card)\b|\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]+|[\w.+-]@[\w.-]+\.[a-z]{2,}|:\/\/[^\s/?#@]+@/i
 const privateSite = /^https?:\/\/(?:mail\.google\.com|accounts\.google\.com|outlook\.live\.com|(?:[\w-]+\.)*1password\.com)(?:[/:?#]|$)/i
 
 // A risk signal can only narrow authority. Missing text never counts as clean.
