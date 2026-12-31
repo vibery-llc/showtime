@@ -46,6 +46,27 @@ Supply distinct mono slots or ordered left/right pairs. Supported input widths a
 
 Run `python3 -B tools/test_board_listen.py` for offline synthetic tests.
 
+## Check channel roles in one local snapshot
+
+Assign each role once to a distinct verified mono or stereo bus in the same successful listener JSON. Use only the taps you actually have. For the rehearsal patch try
+
+```sh
+python3 tools/mix_advice.py rehearsal.json --role-check program=stream --role-check music=track1 --role-check click=click
+```
+
+Add `--role-check desktop=computer`, `--role-check guide=voice` or `--role-check iem=ears` only if your patch includes those example buses. A desktop feed and program both active in the window could compete. Repeat the passage off-air with desktop muted and listen to the final program. Concurrent activity alone cannot identify what reached the output. A cue input cannot establish its level in the in-ear mix.
+
+The output lists the mapped slots with their sample peaks and activity at the listener's −60 dBFS threshold. An unobservable role means the check has no mapped tap. Use separate runs to check different music pairs. For repeated stereo comparisons use the next section.
+
+For off-air isolation, verify the program return with music before and after testing. Capture a fresh window with **only** the selected cue playing. Even activity outside the named buses invalidates the test. A silent program return cannot establish isolation.
+
+```sh
+python3 tools/mix_advice.py cue.json --role-check program=stream --role-check click=click --only click
+python3 tools/mix_advice.py guide.json --role-check program=stream --role-check guide=voice --only guide
+```
+
+Use an ordinary listener snapshot for guide. Listener snapshots marked `click_only` require the first command's exact click and program assignments.
+
 ## Compare local snapshots
 
 Choose two or more independent 3–8 second windows of comparable program material from the same session and verified patch. Save each successful listener JSON object locally. Keep device names and paths private. For WAV input, use separate excerpts because each invocation starts at frame zero. For live readings, use one input and wait for each listener command to finish before starting the next. Supply results in chronological order. The comparison reads JSON only. It never opens a device, plays audio, contacts the mixer or uploads data.

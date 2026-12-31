@@ -87,6 +87,41 @@ class Listening(unittest.TestCase):
             out.writeframes(period * 3000)
         return self.read("--board", "avantis", "--patch", str(self.patch), "--seconds", "3")
 
+    def check_roles(self, tones, *args, error=False):
+        self.patch.write_text('{"channels":4,"rate":48000,"buses":{"aux":[1],"cue":[3],"lr":[2,4]}}')
+        fixture(self.wav, 4, tones)
+        row = self.read("--board", "avantis", "--patch", str(self.patch))
+        snapshot = self.wav.with_suffix(".snapshot")
+        snapshot.write_text(json.dumps(row))
+        run = subprocess.run([sys.executable, "-B", mix_advice.__file__, snapshot, *args],
+                             text=True, capture_output=True)
+        self.assertEqual(run.returncode, int(error), run.stdout + run.stderr)
+        self.assertNotIn(str(self.wav), run.stdout)
+        return json.loads(run.stdout)
+
+    def test_desktop_alongside_program_and_retest(self):
+        args = ("--role-check", "desktop=aux", "--role-check", "program=lr")
+        result = self.check_roles({1: 200, 2: 440, 4: 440}, *args)
+        notes = " ".join(result["notes"])
+        self.assertIn("competing", notes)
+        self.assertIn("guide unobservable", notes)
+        self.assertIn("iem unobservable", notes)
+        self.assertEqual([c["channel"] for c in result["channels"]], [1, 2, 4])
+        self.assertNotIn("competing", " ".join(self.check_roles({2: 440, 4: 440}, *args)["notes"]))
+        self.assertNotIn("competing", " ".join(self.check_roles({1: 200}, *args)["notes"]))
+
+    def test_cue_checks_require_exclusive_source_and_program_tap(self):
+        for role in ("click", "guide"):
+            args = ("--role-check", role + "=cue", "--only", role)
+            self.assertIn("program", self.check_roles({3: 440}, *args, error=True)["error"])
+            args += ("--role-check", "program=lr")
+            for tones in ({4: 440}, {1: 200, 3: 440}):
+                self.assertIn(role, self.check_roles(tones, *args, error=True)["error"])
+            quiet = self.check_roles({3: 440}, *args)
+            self.assertIn("cannot prove isolation", " ".join(quiet["notes"]))
+            detected = self.check_roles({3: 440, 4: 440}, *args)
+            self.assertIn("program signal detected", " ".join(detected["notes"]))
+
     def test_stream_advice_and_retest(self):
         def compare(a, b):
             files = [self.wav.with_name(name) for name in ("first.json", "second.json")]
