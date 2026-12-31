@@ -12,6 +12,7 @@ from unittest.mock import patch
 import wave
 
 import board_listen as listen
+import mix_advice
 
 
 def fixture(path, count, tones):
@@ -42,6 +43,17 @@ class Capture(unittest.TestCase):
             self.assertIn(":4", start.call_args.args[0])
             start.return_value.__enter__.return_value.kill.assert_called_once()
 
+    def test_six_db_boundary_at_astats_precision(self):
+        def compare(left, right):
+            row = {"channels": [{"channel": 1, "rms_dbfs": left}, {"channel": 2, "rms_dbfs": right}],
+                   "buses": {"stream": {"channels": [1, 2], "true_peak_dbtp": -28.8}},
+                   "board": "avantis", "live": False, "read_at": 100, "rate": 48000, "frames": 144000}
+            return mix_advice.advise([dict(row, source=name) for name in ("a.wav", "b.wav")], -3)["notes"]
+
+        self.assertTrue(compare(-31.8, -37.8))
+        self.assertTrue(compare(-37.8, -31.8))
+        self.assertEqual(compare(-31.8, -37.799999), [])
+
     def test_bad_patch(self):
         for ids in ([0], [25], [True], [1, 1], [3, 2, 1], [6]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
@@ -63,6 +75,54 @@ class Listening(unittest.TestCase):
                               "--seconds", "1", *args], text=True, capture_output=True)
         self.assertEqual(run.returncode, int(error), run.stdout + run.stderr)
         return json.loads(run.stdout)
+
+    def stream(self, name, left, right):
+        self.wav = self.wav.with_name(name)
+        period = bytearray()
+        for i in range(48):
+            tone = math.sin(i * math.pi / 24)
+            period.extend(struct.pack("<4h", 0, round(left * tone), 0, round(right * tone)))
+        with wave.open(str(self.wav), "wb") as out:
+            out.setparams((4, 2, 48000, 0, "NONE", "NONE"))
+            out.writeframes(period * 3000)
+        return self.read("--board", "avantis", "--patch", str(self.patch), "--seconds", "3")
+
+    def test_stream_advice_and_retest(self):
+        def compare(a, b):
+            files = [self.wav.with_name(name) for name in ("first.json", "second.json")]
+            for path, row in zip(files, (a, b)):
+                path.write_text(json.dumps(row))
+            return json.loads(subprocess.check_output(
+                [sys.executable, "-B", mix_advice.__file__, "--ceiling-dbtp", "-3", *files]))
+
+        advice = compare(self.stream("a.wav", 32000, 8000), self.stream("b.wav", 30000, 7500))
+        imbalance, peak = advice["notes"]
+        self.assertIn("left (slot 2) at least 12.0 dB", imbalance)
+        self.assertIn("2.8 dB of linear attenuation", peak)
+        self.assertIn("Retest", imbalance)
+        self.assertIn("Retest", peak)
+        retest = compare(self.stream("c.wav", 20000, 20000), self.stream("d.wav", 19000, 19000))
+        self.assertEqual(retest["notes"], [])
+
+    def test_stream_requires_comparable_windows(self):
+        a = self.stream("a.wav", 3000, 15000)
+        b = self.stream("b.wav", 15000, 3000)
+        self.assertEqual(mix_advice.advise([a, b], -3)["notes"], [])
+        with self.assertRaisesRegex(ValueError, "0.1 dB"):
+            mix_advice.advise([a, b], -3.04)
+        live = dict(a, live=True, source="Desk", read_at=100)
+        with self.assertRaisesRegex(ValueError, "non-overlapping"):
+            mix_advice.advise([live, dict(live, read_at=102)], -3)
+        self.assertTrue(mix_advice.advise([live, dict(live, read_at=103)], -3)["notes"])
+        silent = self.stream("silent.wav", 0, 10000)
+        self.patch.write_text('{"channels":4,"rate":48000,"buses":{"track1":[2,4]}}')
+        track = self.stream("track.wav", 3000, 15000)
+        other = self.stream("other.wav", 2000, 10000)
+        self.assertIn("track1 right (slot 4)", mix_advice.advise([track, other], -3, "track1")["notes"][0])
+        for rows in ([a], [a, a], [a, silent], [a, track], [a, dict(b, frames=48000)],
+                     [a, dict(b, board="cq18t")], [a, dict(b, click_only="stream_signal_detected")]):
+            with self.subTest(count=len(rows)), self.assertRaises(ValueError):
+                mix_advice.advise(rows, -3)
 
     def test_cq_measures_loudness_not_just_equal_peaks(self):
         fixture(self.wav, 24, {6: 100, 7: 4000, 8: 4000, 16: 100, 23: 1000, 24: 1000})
