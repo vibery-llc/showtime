@@ -2,7 +2,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <obs-module.h>
 #include <util/platform.h>
-#include "focus.h"
+#include "front.h"
 
 OBS_DECLARE_MODULE()
 
@@ -12,11 +12,7 @@ static WindowKey frontWindow(void) {
     pid_t pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-    for (NSDictionary *info in windows) {
-        if ([info[(id)kCGWindowOwnerPID] intValue] == pid && [info[(id)kCGWindowLayer] intValue] == 0)
-            return (WindowKey){pid, [info[(id)kCGWindowNumber] unsignedIntValue]};
-    }
-    return (WindowKey){0};
+    return candidate(pid, windows);
 }
 
 @interface STFeed : NSObject
@@ -30,14 +26,17 @@ static WindowKey frontWindow(void) {
 // All capture state belongs to the main queue. OBS owns a separate reference
 // to the controller and may destroy the source from its own worker thread.
 @interface STWorkspace : NSObject <SCStreamDelegate, SCStreamOutput>
-- (instancetype)initWithSource:(obs_source_t *)source;
+- (void)render;
 - (void)choose;
 - (void)blank;
 - (void)detach;
 @end
 
 @implementation STWorkspace {
-    obs_weak_source_t *_source;
+    // Shared with the OBS render thread under the controller lock.
+    id _currentImage;
+    BOOL _dirty;
+    gs_texture_t *_texture;
     NSMutableArray<STFeed *> *_feeds;
     NSTimer *_timer;
     Focus _focus;
@@ -45,38 +44,43 @@ static WindowKey frontWindow(void) {
     BOOL _choosing;
 }
 
-- (instancetype)initWithSource:(obs_source_t *)source {
-    if ((self = [super init])) {
-        _source = obs_source_get_weak_source(source);
-        _feeds = [NSMutableArray array];
-    }
+- (instancetype)init {
+    if ((self = [super init])) _feeds = [NSMutableArray array];
     return self;
 }
 
-- (void)dealloc {
-    obs_weak_source_release(_source);
+- (void)publish:(STFeed *)feed {
+    @synchronized (self) {
+        _currentImage = feed.pixelBuffer;
+        _dirty = YES;
+    }
 }
 
-- (void)publish:(STFeed *)feed {
-    obs_source_t *source = obs_weak_source_get_source(_source);
-    if (!source) return;
-    CVPixelBufferRef image = (__bridge CVPixelBufferRef)feed.pixelBuffer;
-    if (image && CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess) {
-        struct obs_source_frame frame = {
-            .data[0] = CVPixelBufferGetBaseAddress(image),
-            .linesize[0] = (uint32_t)CVPixelBufferGetBytesPerRow(image),
-            .width = (uint32_t)CVPixelBufferGetWidth(image),
-            .height = (uint32_t)CVPixelBufferGetHeight(image),
-            .timestamp = os_gettime_ns(),
-            .format = VIDEO_FORMAT_BGRA,
-            .full_range = true,
-        };
-        obs_source_output_video(source, &frame);
-        CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
-    } else {
-        obs_source_output_video(source, NULL);
+// Upload on demand, including when the scene becomes visible after a long
+// idle period. A missing frame or failed upload must never draw old pixels.
+- (void)render {
+    @synchronized (self) {
+        CVPixelBufferRef image = (__bridge CVPixelBufferRef)_currentImage;
+        if (!image) return;
+        if (_dirty) {
+            if (!_texture) _texture = gs_texture_create(1920, 1080, GS_BGRA, 1, NULL, GS_DYNAMIC);
+            if (!_texture || CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+                return;
+            uint8_t *src = CVPixelBufferGetBaseAddress(image), *dst = NULL;
+            size_t stride = CVPixelBufferGetBytesPerRow(image);
+            uint32_t pitch = 0;
+            if (src && stride >= 1920 * 4 && gs_texture_map(_texture, &dst, &pitch)) {
+                if (dst && pitch >= 1920 * 4) {
+                    for (size_t row = 0; row < 1080; row++)
+                        memcpy(dst + row * pitch, src + row * stride, 1920 * 4);
+                    _dirty = NO;
+                }
+                gs_texture_unmap(_texture);
+            }
+            CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+        }
+        if (!_dirty) obs_source_draw(_texture, 0, 0, 1920, 1080, false);
     }
-    obs_source_release(source);
 }
 
 - (void)tick {
@@ -115,6 +119,11 @@ static WindowKey frontWindow(void) {
 }
 
 - (void)detach {
+    if (_texture) {
+        obs_enter_graphics();
+        gs_texture_destroy(_texture);
+        obs_leave_graphics();
+    }
     dispatch_async(dispatch_get_main_queue(), ^{ [self blank]; });
 }
 
@@ -132,6 +141,7 @@ static WindowKey frontWindow(void) {
         if (feed.stream != stream) continue;
         CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
         feed.pixelBuffer = status.integerValue == SCFrameStatusComplete && image
+            && CVPixelBufferGetWidth(image) == 1920 && CVPixelBufferGetHeight(image) == 1080
             && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA ? (__bridge id)image : nil;
         if (same(feed.key, _focus.active)) [self publish:feed];
     }
@@ -217,7 +227,7 @@ static WindowKey frontWindow(void) {
 
 static const char *name(void *unused) { return "SHOWTIME Workspace"; }
 static void *create(obs_data_t *settings, obs_source_t *source) {
-    return (__bridge_retained void *)[[STWorkspace alloc] initWithSource:source];
+    return (__bridge_retained void *)[STWorkspace new];
 }
 static void destroy(void *data) {
     STWorkspace *owner = CFBridgingRelease(data);
@@ -241,10 +251,16 @@ static obs_properties_t *properties(void *data) {
     obs_properties_add_button2(props, "blank", "Blank and forget both windows", blank, NULL);
     return props;
 }
+static uint32_t width(void *data) { return 1920; }
+static uint32_t height(void *data) { return 1080; }
+static void render(void *data, gs_effect_t *effect) {
+    [(__bridge STWorkspace *)data render];
+}
 bool obs_module_load(void) {
     struct obs_source_info info = {
         .id = "showtime_workspace", .type = OBS_SOURCE_TYPE_INPUT,
-        .output_flags = OBS_SOURCE_ASYNC_VIDEO, .get_name = name,
+        .output_flags = OBS_SOURCE_VIDEO, .get_width = width, .get_height = height,
+        .video_render = render, .get_name = name,
         .create = create, .destroy = destroy, .get_properties = properties,
     };
     obs_register_source(&info);

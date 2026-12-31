@@ -2,15 +2,22 @@
 #import <Cocoa/Cocoa.h>
 #include <obs-module.h>
 #include <assert.h>
+#include "front.h"
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        NSDictionary *panel = @{(id)kCGWindowOwnerPID:@22, (id)kCGWindowLayer:@3, (id)kCGWindowNumber:@78};
+        NSDictionary *report = @{(id)kCGWindowOwnerPID:@22, (id)kCGWindowLayer:@0, (id)kCGWindowNumber:@77};
+        assert(candidate(22, @[report]).window == 77);
+        NSArray *covered = @[panel, report];
+        assert(candidate(22, covered).window == 0);
         assert(argc == 3 && obs_startup("en-US", NULL, NULL));
         obs_module_t *module = NULL;
         assert(obs_open_module(&module, argv[1], argv[2]) == MODULE_SUCCESS);
         assert(obs_init_module(module));
         obs_source_t *source = obs_source_create_private("showtime_workspace", "Off-air", NULL);
-        assert(source && obs_source_get_output_flags(source) == OBS_SOURCE_ASYNC_VIDEO);
+        assert(source && obs_source_get_output_flags(source) == OBS_SOURCE_VIDEO);
+        assert(obs_source_get_width(source) == 1920 && obs_source_get_height(source) == 1080);
         obs_properties_t *props = obs_source_properties(source);
         assert(obs_properties_get(props, "approve"));
         obs_property_t *clear = obs_properties_get(props, "blank");

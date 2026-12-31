@@ -30,7 +30,7 @@ can appear**, even in the background. Use only sanitized windows. This is
 window capture, without tab, domain or content filtering. Both approved streams
 may run while hidden. A stopped stream loses approval. Reset and reapprove
 if a window closes, changes Space or capture fails. No desktop fallback.
-Focus detection samples the front app's top normal window every 100 ms.
+Focus detection samples the front app every 100 ms and holds if a panel covers its normal window.
 Test dialogs, Spaces, window resizing and close/reopen before public use.
 
 ## Legibility check
