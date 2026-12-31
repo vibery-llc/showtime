@@ -61,6 +61,7 @@ import os
 import queue
 import random
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -371,15 +372,62 @@ def capture_command(program, device, system=sys.platform):
     return [program, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "avfoundation", "-i", ":" + device, "-c:a", "pcm_s16le", "-ar", str(RATE), "-f", "wav", "-"]
 
 
+def audio_index(program, device):
+    """AVFoundation interprets numeric prefixes as indices and other names as prefixes.
+    Resolve the Mac picker's exact name against the current audio list on every open.
+    """
+    try:
+        result = subprocess.run([program, "-hide_banner", "-nostdin", "-f", "avfoundation",
+                                 "-list_devices", "true", "-i", ""], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    _, _, audio = result.stderr.decode("utf-8", "replace").partition("AVFoundation audio devices:")
+    matches = [index for index, name in re.findall(r"^\[[^\n]+?\] \[(\d+)\] (.*)$", audio, re.MULTILINE)
+               if name == device]
+    return matches[0] if len(matches) == 1 else None
+
+
 class Ffmpeg:
     """The mixer, heard through ffmpeg. Called with an event that says when to stop, it gives
     ("state", one of CAPTURE_STATES) and ("levels", levels, peaks) until ffmpeg ends. Anything
     with this shape can stand in for it: the tests use Feed."""
 
-    def __init__(self, device):
-        self.device, self.process = device, None
+    def __init__(self, device, choice=None):
+        self.default, self.choice, self.process = device, choice, None
+        self.device = self.selected()
+
+    def selected(self):
+        """Only the Mac app writes this local override. Paired browsers cannot select an input."""
+        if self.choice is None:
+            return self.default
+        try:
+            value = json.loads(self.choice.read_text(encoding="utf-8"))["device"]
+            return _name(value, LIMITS["device"], "device")
+        except FileNotFoundError:
+            return self.default
+        except (OSError, ValueError, TypeError, KeyError, MixerError):
+            return ""
+
+    def chunks(self, pipe, stop):
+        # Check the picker even if a disconnected interface stops producing samples.
+        check = time.monotonic()
+        while not stop.is_set():
+            if time.monotonic() >= check:
+                if self.selected() != self.device:
+                    return
+                check = time.monotonic() + 0.5
+            if select.select([pipe], [], [], 0.5)[0]:
+                chunk = pipe.read1(65536)
+                if not chunk:
+                    return
+                yield chunk
 
     def __call__(self, stop):
+        chosen = self.selected()
+        if chosen != self.device:
+            self.device = chosen
+            yield "state", "starting"
         if not self.device:
             yield "state", "no-device"
             return
@@ -390,14 +438,22 @@ class Ffmpeg:
         if not program:
             yield "state", "no-ffmpeg"
             return
+        target = self.device
+        if self.choice is not None and self.choice.is_file():
+            target = audio_index(program, self.device)
+            if target is None or self.selected() != self.device:
+                yield "state", "no-mixer"
+                return
+        if stop.is_set():
+            return
         try:
-            self.process = subprocess.Popen(capture_command(program, self.device), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.process = subprocess.Popen(capture_command(program, target), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
             yield "state", "no-ffmpeg"
             return
         process = self.process
         try:
-            for levels, peaks in wav_levels(iter(lambda: process.stdout.read1(65536), b"")):
+            for levels, peaks in wav_levels(self.chunks(process.stdout, stop)):
                 yield "levels", levels, peaks
                 if stop.is_set():
                     break
@@ -406,6 +462,9 @@ class Ffmpeg:
         finally:
             self.close()
             process.stdout.close()
+        if self.selected() != self.device:
+            yield "state", "starting"
+            return
         yield "state", "no-mixer"   # ffmpeg ended: the device was not found, is in use, or was unplugged
 
     def close(self):
@@ -634,6 +693,8 @@ class Mixer:
     def _state(self, state):
         """The mixer is not being heard. The channels it had stay on the page, and all read silent."""
         with self.lock:
+            if state in ("starting", "no-device"):
+                self.count, self.held = 0, []
             self.capture = state
             self.levels, self.peaks = [follow.SILENT] * self.count, [follow.SILENT] * self.count
             follow.hear(self.state, self.data["channels"], self.levels, self.data["follow"], self.clock())
@@ -782,9 +843,12 @@ class Mixer:
             self.tell(f"Camera: {decision['camera'] or 'none'}. {decision['why']}")
 
     # ---- what a page is given ----
+    def input_name(self):
+        return self.source.device if isinstance(self.source, Ffmpeg) else self.data["mixer"]["device"]
+
     def revision(self):
         """Names what a page was built from: the capture, the channel count, OBS and the cameras. A page that sees another loads again."""
-        return hashlib.sha256(json.dumps([self.capture, self.count, self.cameras.state, self.cameras.names(), self.model_set(), sorted(self.dark)]).encode("utf-8")).hexdigest()[:12]
+        return hashlib.sha256(json.dumps([self.capture, self.input_name(), self.count, self.cameras.state, self.cameras.names(), self.model_set(), sorted(self.dark)]).encode("utf-8")).hexdigest()[:12]
 
     def reading(self):
         with self.lock:
@@ -799,7 +863,7 @@ class Mixer:
         with self.lock:
             data, saved = self.data, {c["usb"]: c for c in self.data["channels"]}
             return {
-                "capture": {"state": self.capture, "device": data["mixer"]["device"], "count": self.count},
+                "capture": {"state": self.capture, "device": self.input_name(), "count": self.count},
                 "obs": {"state": self.cameras.state, "scene": self.cameras.scene},
                 "cameras": [{"name": item["name"], "shows": data["cameras"].get(item["name"], ""), "on": item["on"],
                              "standIn": data["standIns"].get(item["name"], ""), "dark": item["name"] in self.dark} for item in self.cameras.items],

@@ -164,12 +164,13 @@
   @media (max-width: 900px) { .reflow { grid-template-columns: 1fr } }
   @media (max-width: 560px) { #bibledialog .three { grid-template-columns: 1fr } }
   .chiprow { flex-basis: 100%; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+  .chiprow > .hint, .chips { flex-basis:100% }
   .chips { display: flex; gap: 4px; flex-wrap: wrap }
-  .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: grab; border: 2px solid transparent }
+  .chip { display: inline-flex; max-width:100%; overflow-wrap:anywhere; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: grab; border: 2px solid transparent }
   .chip.over { border-color: #fff }
-  .chip button { min-height: 20px; padding: 0 5px; border: 0; background: transparent; font-size: 12px }
+  .chip button { min-height: 26px; padding: 0 7px; border: 0; background: transparent; font-size: 12px }
   .adds { display: flex; gap: 3px; flex-wrap: wrap }
-  .adds .add { min-height: 22px; padding: 0 6px; font-size: 11px; color: var(--soft) }
+  .adds .add { max-width:100%; overflow-wrap:anywhere; min-height: 30px; padding: 0 8px; font-size: 12px; color: var(--soft) }
   .tile .bar .pen { cursor: pointer; font-weight: 400; opacity: .9 }
   .lookchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; margin: 0 4px 4px 0 }
   .lookchip button { min-height: 20px; padding: 0 5px }
@@ -190,6 +191,18 @@
   #itemhead details[open] { flex-basis:100% }
   .optionFields { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px; background:var(--panel); border-radius:8px }
   .optionFields > *, #itemhead select, .orderbox { max-width:100%; min-width:0 }
+  #songSections { width:100%; min-width:0; display:grid; gap:5px; grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr)); max-height:180px; overflow-y:auto }
+  #songSections[hidden] { display:none }
+  #songSections .part { display:flex; background:var(--panel); border:1px solid #35445a; border-left:4px solid var(--part); border-radius:7px; overflow:hidden }
+  #songSections button { border:none; background:none; border-radius:0; min-height:38px; padding:5px 8px }
+  #songSections button:hover:enabled { background:#283a50 }
+  #songSections button:focus-visible { outline:2px solid var(--next); outline-offset:-2px }
+  #songSections .partTake { display:flex; gap:8px; align-items:center; flex:1; text-align:left; min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600 }
+  #songSections b { color:var(--soft); font-size:12px; font-variant-numeric:tabular-nums }
+  #songSections .partTake[aria-current=true] { box-shadow:inset 0 0 0 2px var(--live); background:#173b35 }
+  #songSections .partTake[aria-current=true] b { color:var(--live) }
+  #songSections .partRename { color:var(--soft); display:grid; place-items:center; border-left:1px solid var(--line); min-width:34px }
+  #renameSection { max-width:430px; overflow-wrap:anywhere }
   #grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:16px }
   .tile { background:transparent; min-width:0; border-radius:10px }
   .tile .pic { font-size:clamp(13px,1.2vw,21px); font-weight:600; border-radius:8px; overflow-wrap:anywhere; min-height:0 }
@@ -333,6 +346,7 @@
     <div id="heard" hidden aria-live="polite"></div>
     <input id="updatepptx" type="file" accept=".pptx" hidden>
     <div id="itemhead"><h2 id="itemtitle">Choose an item in the service</h2></div>
+    <div id="songSections" role="group" aria-label="Take a song section" hidden></div>
     <div id="grid" role="region" aria-label="Storyboard"></div>
     <div id="takeHint" class="hint">Browse the rundown freely. Choose a slide to put it on screen.</div>
   </section>
@@ -366,6 +380,16 @@
     </details>
   </aside>
 </main>
+
+<dialog id="renameSection" aria-labelledby="renameTitle">
+  <form id="renameForm">
+    <h3 id="renameTitle">Rename section</h3>
+    <p id="renameHint" class="hint"></p>
+    <label>Section name<input id="newSectionLabel" required maxlength="40" autofocus></label>
+    <p id="renameError" class="error" role="alert"></p>
+    <footer><button type="button" value="cancel">Cancel</button><button class="primary">Rename</button></footer>
+  </form>
+</dialog>
 
 <dialog id="songdialog">
   <form method="dialog" id="songform">

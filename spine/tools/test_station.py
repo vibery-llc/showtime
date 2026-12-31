@@ -53,15 +53,17 @@ def main():
     clock = Clock(time.mktime((2026, 12, 20, 9, 0, 0, 0, 0, -1)))
     made = station.Station(folder / "station.json", clock=clock)
 
-    # The mode: every station starts in Rehearsal, and only two modes exist.
-    check("starts in rehearsal", made.brief()["mode"], "rehearsal")
+    # The mode: OBS control is independent of streaming, and only two modes exist.
+    check("direct OBS control by default", made.brief()["mode"], "live")
+    made.change({"command": "mode", "mode": "rehearsal"})
+    check("practice is opt-in", made.brief()["mode"], "rehearsal")
     made.change({"command": "mode", "mode": "live"})
-    check("goes live", made.brief()["mode"], "live")
+    check("restores OBS control", made.brief()["mode"], "live")
     check("live since", made.brief()["modeAt"], clock.at)
     raises("no third mode", lambda: made.change({"command": "mode", "mode": "on air"}))
     raises("no such command", lambda: made.change({"command": "explode"}))
     raises("not an object", lambda: made.change(["mode"]))
-    check("a restart comes back in rehearsal", station.Station(folder / "station.json", clock=clock).brief()["mode"], "rehearsal")
+    check("restart defaults to OBS control", station.Station(folder / "station.json", clock=clock).brief()["mode"], "live")
 
     # The list: ticked by hand, kept across a restart, cleared the next day.
     check("nothing ticked", [c["done"] for c in made.checklist()], [False] * len(station.CHECKS))

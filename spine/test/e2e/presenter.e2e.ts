@@ -30,6 +30,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { wav } from "./wav";
 
 const ROOT = resolve(__dirname, "../..");
 const PROOF = "test-results/proof";
@@ -231,7 +232,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await page.locator("#orderinput").fill("V1 C V2 C");
   await page.locator("#orderinput").press("Enter");
   await expect(page.locator("#grid .tile")).toHaveCount(7);
-  await expect(page.locator("#chips .chip")).toHaveText(["V1×", "C×", "V2×", "C×"]);
+  await expect(page.locator("#chips .chip")).toHaveText(["Verse 1×", "Chorus×", "Verse 2×", "Chorus×"]);
 
   // Reflow: the song editor shows the slides beside the words, and follows them as they are typed
   await page.getByRole("button", { name: "Edit song" }).click();
@@ -274,11 +275,11 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
 
   // drag the second verse to the front, then add the chorus at the end
   await page.locator("#chips .chip").nth(2).dragTo(page.locator("#chips .chip").first());
-  await expect(page.locator("#chips .chip")).toHaveText(["V2×", "V1×", "C×", "C×"]);
+  await expect(page.locator("#chips .chip")).toHaveText(["Verse 2×", "Verse 1×", "Chorus×", "Chorus×"]);
   await page.locator("#chips").getByRole("button", { name: "Take Chorus out of the order at place 4" }).click();
   await expect(page.locator("#chips .chip")).toHaveCount(3);
-  await page.locator(".adds .add", { hasText: "+ C" }).click();
-  await expect(page.locator("#chips .chip")).toHaveText(["V2×", "V1×", "C×", "C×"]);
+  await page.locator(".adds .add", { hasText: "+ Chorus" }).click();
+  await expect(page.locator("#chips .chip")).toHaveText(["Verse 2×", "Verse 1×", "Chorus×", "Chorus×"]);
 
   // keep it as an arrangement; a new service can choose it
   await page.getByRole("button", { name: "Save as…" }).click();
@@ -293,7 +294,7 @@ test("song edits carry to every repeat, arrangements are kept, and a look change
   await expect(page.locator("#chips .chip")).toHaveCount(3);
   await page.locator("#itemhead summary").click();
   await page.locator("#arrangementpick").selectOption("Christmas Eve");
-  await expect(page.locator("#chips .chip")).toHaveText(["V2×", "V1×", "C×", "C×"]);
+  await expect(page.locator("#chips .chip")).toHaveText(["Verse 2×", "Verse 1×", "Chorus×", "Chorus×"]);
   await expect(page.locator("#grid .tile").nth(3)).toContainText("GREAT is Thy faithfulness");
 
   // a look saved in settings, worn by the song, changes the audience screen's font
@@ -1362,4 +1363,110 @@ test("Space advances after pointer transport use and preview warns about backgro
   await expect(page.locator("#backgrounds")).not.toHaveValue("");
   await page.getByRole("button",{name:"Edit text"}).click();
   await expect(page.getByText(/Background media replaces/)).toBeVisible({timeout:900});
+});
+
+test("Presenter links section names while keeping repeated jumps distinct", async ({ page }) => {
+  const { base, token } = await start();
+  const headers = { "X-Kit-Token": token };
+  const post = async (data: object) => {
+    const result = await page.request.post(base + "/api/presenter", { headers, data });
+    expect(result.ok(), await result.text()).toBe(true);
+    return result.json();
+  };
+  const song = await post({ command: "song.save", song: {
+    title: "Skyline", order: "V1 C V2 C",
+    sections: [{ label: "Verse 1", text: "Welcome" }, { label: "Chorus", text: "First cue\n\nSecond cue" },
+      { label: "Verse 2", text: "Continue" }],
+  } });
+  await post({ command: "service.add", type: "song", songId: song.made });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  await expect(page.locator("#grid .tile")).toHaveCount(6);
+  const parts = page.locator("#songSections .partTake");
+  await expect(parts).toHaveCount(4, { timeout: 1500 });
+  await page.locator("#songSections .partRename").nth(1).click();
+  await expect(page.locator("#renameSection")).toContainText("2");
+  await page.locator("#newSectionLabel").fill("Bridge");
+  await page.locator("#renameForm button.primary").click();
+  await expect(parts.nth(1)).toContainText("Bridge");
+  await expect(parts.nth(3)).toContainText("Bridge");
+  await parts.nth(3).click();
+  await expect(parts.nth(3)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#grid .tile").nth(4)).toHaveClass(/onair/);
+  await page.locator("#clearslide").click();
+  await expect(page.locator("#songSections .partRename").first()).toBeEnabled();
+  await expect(page.locator("#itemhead summary")).toContainText("Edit section order", { timeout: 1500 });
+  await page.locator("#itemhead summary").click();
+  await page.locator("#grid .tile").nth(1).locator(".pen").click();
+  await page.locator("#slidemerge").click();
+  await expect(page.locator("#grid .tile")).toHaveCount(4);
+  await expect(parts).toHaveCount(4);
+  await page.locator("#chips .chip").nth(1).locator("button").click();
+  await expect(parts).toHaveCount(3);
+  const snapshot = await (await page.request.get(base + "/api/presenter", {headers})).json();
+  expect(snapshot.service.items[0].recordingRepeats).toEqual([0,0,1]);
+  await expect(parts.nth(1)).toContainText("Verse 2");
+  await expect(parts.nth(2)).toContainText("Bridge");
+  await expect(page.locator("#grid .onair")).toHaveCount(0);
+  await parts.nth(2).click();
+  await expect(parts.nth(2)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("#grid .tile").nth(2)).toHaveClass(/onair/);
+  await expect(page.locator("#songSections .partRename").first()).toBeDisabled();
+});
+
+test("linked Tracks keeps the second chorus after a cut and sends chords only to confidence", async ({ page }) => {
+  const { base, token } = await start();
+  const headers = { "X-Kit-Token": token };
+  const post = async (data: object) => {
+    const result = await page.request.post(base + "/api/presenter", { headers, data });
+    expect(result.ok(), await result.text()).toBe(true);
+    return result.json();
+  };
+  const song = await post({ command: "song.save", song: {
+    title: "Screen check", key: "G", order: "C C V1",
+    sections: [{ label: "Chorus", text: "[G]Camera [D/F#]two" }, { label: "Verse 1", text: "Stand by" }],
+  } });
+  const state = await post({ command: "service.add", type: "song", songId: song.made });
+  await page.goto(base + "/obs/pages/presenter.html#" + token);
+  const tracks = await page.context().newPage();
+  await tracks.goto(base + "/obs/pages/tracks.html#" + token);
+  await expect(tracks.locator("#setlist")).toContainText("Screen check");
+  // The two identical choruses last 2s and 8s. The final verse lasts 1s.
+  const markers = [{ at: 0, label: "Chorus" }, { at: 2, label: "Chorus" }, { at: 10, label: "Verse 1" }];
+  await tracks.locator("#files").setInputFiles([wav("Silence.wav", 11), {
+    name: "song.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ key: "G", markers })),
+  }]);
+  const lock = tracks.locator("#lock");
+  await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#itemhead summary").click();
+  await expect(page.locator("#chips .chip")).toHaveCount(3);
+  await page.locator("#chips .chip").first().locator("button").click();
+  await expect(tracks.locator("#jump option")).toHaveCount(2);
+  const duration = tracks.locator("#duration");
+  await expect(duration).toHaveText("0:09");
+  await lock.click();
+  await expect(duration).toHaveText("0:11");
+  await lock.click();
+  await expect(duration).toHaveText("0:09");
+
+  const stage = await screen(page, base, state.outputKey, "stage");
+  const audience = await screen(page, base, state.outputKey, "audience");
+  const lyrics = await screen(page, base, state.outputKey, "lyrics");
+  // Duration alone cannot tell whether playback used the cut or surviving recording.
+  const scheduled = await tracks.evaluateHandle(() => {
+    const ranges: number[][] = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      ranges.push([args[1] ?? 0, args[2] ?? 0]);
+      start.apply(this, args);
+    };
+    return ranges;
+  });
+  await tracks.locator("#play").click();
+  await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+  expect(await scheduled.jsonValue()).toEqual([[2, 8], [10, 1]]);
+  await expect(stage.locator("#nowlabel")).toContainText("Key G");
+  await expect(stage.locator("#now b")).toHaveText(["G", "D/F#"]);
+  await expect(stage.locator("#then")).toContainText("Stand by");
+  for (const out of [audience, lyrics]) await expect(out.locator("#words")).toHaveText("Camera two");
 });

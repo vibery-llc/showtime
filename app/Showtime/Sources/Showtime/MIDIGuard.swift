@@ -23,6 +23,8 @@ enum ShowtimeEntry {
         if CommandLine.arguments.contains("--lighting") {
             NSApplication.shared.setActivationPolicy(.accessory)
             LightingMenu.main()
+        } else if CommandLine.arguments.contains("--mix-check") {
+            MixCheckApp.main()
         } else {
             ShowtimeApp.main()
         }

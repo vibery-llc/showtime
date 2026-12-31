@@ -121,7 +121,22 @@ class Spine:
         return self.process.returncode
 
 
+def check_tally(tmp):
+    obs = Obs()
+    obs.program = "Worship"
+    spine = Spine(tmp, "tally", obs, mixer_file={"follow": {"auto": False}})
+    def visible():
+        report = spine.health()
+        return (report.get("follow") or {}).get("worshipOnAir")
+    check(until(lambda: visible() is True, wait=7), "enabled nested camera has tally with automatic following off")
+    obs.add_cameras("Worship", [CAMS])
+    check(until(lambda: visible() is False, wait=7), "hiding the camera scene clears tally without a Program change")
+    spine.stop()
+    obs.stop()
+
+
 def main(tmp):
+    check_tally(tmp)
     obs = Obs()
     spine = Spine(tmp, "one", obs)
 
@@ -211,14 +226,17 @@ def main(tmp):
     check(until(lambda: obs.on() == ["Keys"], wait=10), f"once it sends a picture again, following goes back to it ({obs.on()})")
     spine.feed.write_text(json.dumps({"levels": [-120.0] * 4}), encoding="utf-8")
 
-    # ---- a take from a page that still thinks it is Live, after a station went to Rehearsal ----
+    # Direct OBS control is the initial state. A stale station cannot override Practice.
+    status, brief = spine.ask("GET", "/api/station")
+    check(status == 200 and brief["mode"] == "live", "connected stations default to controlling OBS")
+    spine.ask("POST", "/api/station", {"command": "mode", "mode": "rehearsal"})
     status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"}, headers={"X-Showtime-Mode": "live"})
-    check(status == 409 and "Rehearsal" in answer["error"], "in Rehearsal a take marked Live is refused")
+    check(status == 409 and "Practice" in answer["error"], "in Practice a stale OBS take is refused")
     status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"})
-    check("Rehearsal" not in (answer or {}).get("error", ""), "a take with no mode mark (keys, phone, Stage app) is not")
+    check("Practice" not in (answer or {}).get("error", ""), "a take with no mode mark (keys, phone, Stage app) is not")
     spine.ask("POST", "/api/station", {"command": "mode", "mode": "live"})
     status, answer = spine.ask("POST", "/api/scene", {"name": "Wide"}, headers={"X-Showtime-Mode": "live"})
-    check("Rehearsal" not in (answer or {}).get("error", ""), "in Live a take marked Live goes through")
+    check("Practice" not in (answer or {}).get("error", ""), "in Live a take marked Live goes through")
     status, _ = spine.ask("POST", "/api/scene", {"name": "Wide"}, token=False, headers={"X-Showtime-Mode": "live"})
     check(status == 401, "and the mode mark needs the pairing token like any take")
     spine.ask("POST", "/api/station", {"command": "mode", "mode": "rehearsal"})

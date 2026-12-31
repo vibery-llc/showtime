@@ -84,6 +84,8 @@ remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; c
 remote.FILES["/obs/pages/status-rows.js"] = ("obs/pages/status-rows.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.css"] = ("obs/pages/status.css", "text/css; charset=utf-8")
 remote.FILES["/obs/pages/tracks.html"] = ("obs/pages/tracks.html", "text/html; charset=utf-8")
+remote.FILES["/obs/pages/tracks.css"] = ("obs/pages/tracks.css", "text/css; charset=utf-8")
+remote.FILES["/obs/pages/tracks.js"] = ("obs/pages/tracks.js", "text/javascript; charset=utf-8")
 # The presenter (tools/presenter.py): the operator's page, and the page each screen shows.
 remote.FILES["/obs/pages/presenter.html"] = ("obs/pages/presenter.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/presenter.js"] = ("obs/pages/presenter.js", "text/javascript; charset=utf-8")
@@ -109,7 +111,7 @@ ACTIONS = {
     ("PUT", "/api/calls"): ("calls.save", "Save the call names said for scenes and cameras.", "low"),
     ("POST", "/api/scene"): ("scene.put", "Put one scene up: on Preview with Studio Mode on, else on Program.", "air"),
     ("POST", "/api/camera"): ("camera.take", "Put one camera up in the camera scene by hand. Following goes off.", "air"),
-    ("POST", "/api/station"): ("station.change", "Switch every station between Rehearsal and Live, tick the before-going-live list, or say the stream was watched.", "low"),
+    ("POST", "/api/station"): ("station.change", "Switch every station between Practice and OBS control, tick the before-going-live list, or say the stream was watched.", "low"),
 }
 NOT_RECORDED = {"/api/presentation/import", "/api/presenter/import"}   # its body is a file: only its size is written down
 
@@ -216,7 +218,7 @@ class Server(mixer.Server):
         return mixer.Server.unpaired(self, address, wrong)
 
 
-# Takes the Cameras page sends only in Live; see do_POST.
+# Takes the Cameras page sends only in OBS control; see do_POST.
 LIVE_TAKES = ("/api/camera", "/api/scene", "/api/press", "/api/rundown")
 
 class Handler(mixer.Handler):
@@ -447,12 +449,17 @@ class Handler(mixer.Handler):
         """POST /api/scene {"name": scene}: as a scene key does, for any scene OBS has, keyed or not."""
         try:
             asked = self._asked(1024)
-            if not (isinstance(asked, dict) and set(asked) == {"name"} and isinstance(asked["name"], str) and asked["name"]):
+            if not (isinstance(asked, dict) and set(asked) <= {"name", "expectedStudio"}
+                    and isinstance(asked.get("name"), str) and asked["name"]
+                    and isinstance(asked.get("expectedStudio", False), bool)):
                 raise ValueError
         except ValueError:
             return self._json(400, {"error": 'Send {"name": a scene}.'})
         try:
-            self.server.remote.press({"does": "scene", "target": asked["name"]})
+            key = {"does": "scene", "target": asked["name"]}
+            if "expectedStudio" in asked:
+                key["expectedStudio"] = asked["expectedStudio"]
+            self.server.remote.press(key)
         except remote.CannotDo as cannot:
             return self._json(409, {"error": str(cannot)})
         except remote.ObsDown as down:
@@ -697,13 +704,13 @@ class Handler(mixer.Handler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path in LIVE_TAKES and self.headers.get("X-Showtime-Mode") == "live":
-            # A take sent by a page that still thinks it is Live is refused once any station has gone
-            # back to Rehearsal. Calls without the header (keys, the phone, the Stage app) are unchanged.
+            # A take sent by a page that still thinks it controls OBS is refused once any station has gone
+            # back to Practice. Calls without the header (keys, the phone, the Stage app) are unchanged.
             station = self.server.station
             if not self._paired():
                 return
             if station is not None and station.mode != "live":
-                return self._json(409, {"error": "Rehearsal: takes are only logged.", "mode": station.mode})
+                return self._json(409, {"error": "Practice is on. Panel takes are only logged.", "mode": station.mode})
         if path == "/api/presenter/preview":
             if not self._paired():
                 return
@@ -801,7 +808,7 @@ class Spine:
         self.stopping.set()
 
     # following by scene
-    def _holds_cameras(self, scene):
+    def _holds_cameras(self, scene, *, visible=False):
         made = self.server.mixer
         if made is None or not scene:
             return False
@@ -810,7 +817,14 @@ class Spine:
         try:
             items = made.cameras.obs.call("GetSceneItemList", {"sceneName": scene}).get("sceneItems") or []
         except (remote.ObsDown, remote.ObsSaidNo):
+            if visible:
+                return None
             return self.holds.get(scene)   # None: not known, and asked again at the next look
+        if visible:
+            # Tally follows the enabled source even with automatic following off.
+            # Keep the existing follow policy based on membership alone.
+            return any(item.get("sourceName") == made.data["cameraScene"] and item.get("sceneItemEnabled")
+                       for item in items)
         self.holds[scene] = any(item.get("sourceName") == made.data["cameraScene"] for item in items)
         return self.holds[scene]
 
@@ -883,7 +897,7 @@ class Spine:
                 problems.append(f'OBS has no scene named "{made.data["cameraScene"]}", so there are no cameras to follow.')
             capture = view["capture"]["state"]
             if capture != "listening":
-                problems.append({"no-device": f'The mixer "{view["capture"]["device"]}" is not plugged in or not found.', "no-mixer": f'The mixer "{view["capture"]["device"]}" cannot be heard.',
+                problems.append({"no-device": "No mixer selected. Open Mac settings → Mixer input.", "no-mixer": f'The mixer "{view["capture"]["device"]}" cannot be heard.',
                                  "no-ffmpeg": "ffmpeg is not installed, so the mixer cannot be heard.", "starting": "Still starting to listen to the mixer.",
                                  "unsupported": "Hearing the mixer is not written for this computer."}.get(capture, "The mixer is not being heard."))
             if obs["connected"]:
@@ -898,7 +912,7 @@ class Spine:
                 problems.append(f"No picture, only black, from {name}. " + (f"Following shows {use[name]} in its place." if name in use else "Following leaves it out until it has a picture.")
                                 + (" For a Desk View camera, open the Desk View app." if "desk view" in name.lower() else " Check that the camera is connected and awake."))
             follow = {"on": view["follow"]["on"], "auto": made.data["follow"].get("auto", True), "showing": view["follow"]["showing"], "why": view["follow"]["why"],
-                      "scene": made.data["cameraScene"], "worshipOnAir": bool(obs.get("connected") and self.holds.get(obs.get("live"), obs.get("live") == made.data["cameraScene"])),
+                      "scene": made.data["cameraScene"], "worshipOnAir": bool(obs.get("connected") and self._holds_cameras(obs.get("live"), visible=True)),
                       "cameras": [{"name": c["name"], "shows": c["shows"], "on": c["on"], "picture": self.pictures.get(c["name"], "unknown")} for c in view["cameras"]],
                       "mixer": view["capture"]}
             if follow["worshipOnAir"] and not follow["on"]:
@@ -1001,7 +1015,7 @@ def main():
     server.station = station.Station(args.token_file.parent / "station.json")
     try:
         data = mixer.load(args.mixer_file)
-        source = mixer.Feed(args.feed_file) if args.feed_file else mixer.Ffmpeg(data["mixer"]["device"])
+        source = mixer.Feed(args.feed_file) if args.feed_file else mixer.Ffmpeg(data["mixer"]["device"], args.token_file.parent / "mixer-input.json")
         server.mixer = mixer.Mixer(args.mixer_file, data, remote.Obs(obs_port, password, allowed=mixer.REQUESTS), source)
         lines.append(f'  Mixer: listening for "{data["mixer"]["device"]}"; cameras in the OBS scene "{data["cameraScene"]}".' if data["mixer"]["device"]
                      else "  Mixer: none is named in the mixer file yet.")

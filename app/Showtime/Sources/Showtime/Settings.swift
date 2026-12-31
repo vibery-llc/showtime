@@ -65,6 +65,33 @@ struct AppSettingsLink: View {
     }
 }
 
+struct MixerControls: View {
+    @ObservedObject var spine: Spine
+
+    var body: some View {
+        let names = Set(spine.inputs.map(\.name))
+        Picker("Mixer input", selection: Binding(get: { spine.mixerDevice }, set: spine.chooseMixer)) {
+            Text("Off").tag("")
+            if !spine.mixerDevice.isEmpty && !names.contains(spine.mixerDevice) {
+                Text(spine.mixerDevice + " · disconnected").tag(spine.mixerDevice).disabled(true)
+            }
+            ForEach(names.sorted(), id: \.self) { name in
+                let matches = spine.inputs.filter { $0.name == name }
+                let detail = matches.count == 1 ? String(matches[0].channels) + " in" : "duplicate name"
+                Text(name + " · " + detail).tag(name).disabled(matches.count != 1)
+            }
+        }
+        .disabled(!spine.running)
+        if let error = spine.mixerError {
+            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
+        Label(spine.running ? spine.mixerStatus : "Start the local service to choose an input.", systemImage: "waveform")
+            .font(.callout).foregroundStyle(.secondary)
+        Text("Feeds Levels and camera following. Choose the microphone for speech separately below.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct ListeningControls: View {
     @ObservedObject var spine: Spine
 
@@ -101,8 +128,9 @@ struct MacSettings: View {
 
     var body: some View {
         Form {
+            Section("Mixer input") { MixerControls(spine: spine); OpenMixCheck() }
+            Section("Transcription") { ListeningControls(spine: spine) }
             DisplayRouting(screens: screens)
-            Section("Listening audio") { ListeningControls(spine: spine) }
             Section("Local service and OBS") { ServiceControls(spine: spine) }
         }
         .formStyle(.grouped)
