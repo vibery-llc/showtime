@@ -717,7 +717,10 @@ extension Player {
             let ch = saved?[stem.url.lastPathComponent]
             switch stem.role {
             case .unassigned: return 0
-            case .music: return ch == 15 ? 15 : 7
+            case .music:
+                // Original demo exports put the entire band on the USB strip.
+                let rhythm = ["02 Bass.wav", "03 Drums.wav"].contains(stem.url.lastPathComponent)
+                return ch == 15 || (ch == 19 && rhythm) ? 15 : 7
             case .cue:
                 let words = Set(stem.name.lowercased().split { !$0.isLetter })
                 let guide = !words.isDisjoint(with: ["guide", "guides"])

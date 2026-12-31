@@ -98,3 +98,22 @@ final class SongFolderTests: XCTestCase {
         XCTAssertNil(player.lastSlide)
     }
 }
+
+extension SongFolderTests {
+    @MainActor
+    func testLegacyDemoUsesBothMusicPairsWithoutEditingTheManifest() throws {
+        let json = """
+        {"stems":{"01 Keys.wav":"music","02 Bass.wav":"music","03 Drums.wav":"music"},
+         "usb":{"CQ18T":{"01 Keys.wav":19,"02 Bass.wav":19,"03 Drums.wav":19,"90 Click.wav":16,"91 Guide.wav":16}}}
+        """
+        let url = try song("Demo", stems: ["01 Keys.wav","02 Bass.wav","03 Drums.wav","90 Click.wav","91 Guide.wav"], json: json)
+        let player = Player(offlineOnly: true)
+        try player.load(SongFolder.read(url))
+        player.setMode(.usb)
+        player.selectUSB(USBDevice(id: 7, uid: "cq", stream: 8, name: "CQ18T - Audio",
+                                   manufacturer: "Allen&Heath Ltd", channels: 24, rate: 48000))
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [7,15,15,6,19])
+        XCTAssertEqual(try String(contentsOf: url.appendingPathComponent("song.json"), encoding: .utf8), json)
+    }
+}

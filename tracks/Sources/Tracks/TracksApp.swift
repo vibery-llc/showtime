@@ -516,8 +516,13 @@ struct Mixer: View {
                     set: { result = nil; player.mapUSB($0, to: i) }
                 )) {
                     Text("Unassigned").tag(0)
+                    if player.device?.isCQ == true && stem.role == .cue && player.outputs.indices.contains(i) && [15, 16].contains(player.outputs[i]) {
+                        Text("Remap cue").tag(player.outputs[i]).disabled(true)
+                    }
                     if let device = player.device {
-                        ForEach(device.options(stem.role, rehearsal: player.cqPatch), id: \.self) { first in
+                        ForEach(device.options(stem.role, rehearsal: player.cqPatch).filter { first in
+                            !device.isCQ || stem.role != .cue || first < 15 || first == 19
+                        }, id: \.self) { first in
                             Text(device.channelName(first, role: stem.role, rehearsal: player.cqPatch)).tag(first)
                         }
                     }

@@ -67,7 +67,7 @@ Open Tracks from the SHOWTIME menu. For an isolated silent session use
 `open -n app/Showtime/build/SHOWTIME.app --args --tracks-only --simulate-usb`
 from the repository root after building the Mac app. Select a song, expand Routing, select USB multichannel, then select the simulated CQ and choose **Apply CQ patch**.
 
-- Music assigned to 15 in song.json stays on Track2 (15/16). Other assigned music starts on Track1 (7/8). Pick either pair per stem.
+- Music assigned to 15 in song.json stays on Track2 (15/16). For the original demo map, 02 Bass and 03 Drums move from 19 to Track2. Other assigned music starts on Track1 (7/8). Pick either pair per stem.
 - Named click and metronome cues use Perc T (6). Named guides use 19/20 with the same mono mix on each leg. Check all cue assignments in the stem mixer. A stem with both names requires manual assignment.
 - Use **Check silently** to render through the USB mixer in memory. Solo Guide to check for 19 and 20 alone, then turn solo off and repeat with Click for 6 alone.
 - The patch follows the selected interface across songs. Manual changes are per load. Reset restores the preset. Changing device or output mode clears the preset. Existing song files stay untouched.
