@@ -25,7 +25,7 @@ struct MixSnapshot: Decodable, Sendable {
         var errorDescription: String? { error }
     }
 
-    static func read(board: String, device: String?, wav: URL?, patch: URL?, seconds: Int) async throws -> MixSnapshot {
+    static func read(board: String, device: String?, wav: URL?, patch: URL?, seconds: Int, listenerDirectory: URL? = nil) async throws -> MixSnapshot {
         guard board == "cq18t" || board == "avantis" else {
             throw Failure(error: "Choose CQ-18T or Avantis.")
         }
@@ -47,12 +47,12 @@ struct MixSnapshot: Decodable, Sendable {
         let arguments = args
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try run(arguments) })
+                continuation.resume(with: Result { try run(arguments, listenerDirectory: listenerDirectory) })
             }
         }
     }
 
-    private static func run(_ arguments: [String]) throws -> MixSnapshot {
+    private static func run(_ arguments: [String], listenerDirectory: URL?) throws -> MixSnapshot {
         let bins = ["/opt/homebrew/bin", "/usr/local/bin"]
         let installed = FileManager.default.isExecutableFile(atPath:)
         guard let python = bins.map({ $0 + "/python3" }).first(where: installed),
@@ -62,14 +62,16 @@ struct MixSnapshot: Decodable, Sendable {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: python)
         task.environment = ["PATH": (bins + ["/usr/bin", "/bin"]).joined(separator: ":")]
+        var directory = listenerDirectory ?? Bundle.main.url(forResource: "Listener", withExtension: nil)
         #if DEBUG
-        let tools = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../spine/tools").standardizedFileURL
-        #else
-        guard let tools = Bundle.main.url(forResource: "Listener", withExtension: nil) else {
-            throw Failure(error: "Listener missing. Rebuild or reinstall SHOWTIME.")
+        if directory == nil {
+            directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("../../../../spine/tools").standardizedFileURL
         }
         #endif
+        guard let tools = directory else {
+            throw Failure(error: "Listener missing. Rebuild or reinstall SHOWTIME.")
+        }
         // Isolate imports, including site startup hooks. Never write caches into the signed bundle.
         let start = """
         import sys

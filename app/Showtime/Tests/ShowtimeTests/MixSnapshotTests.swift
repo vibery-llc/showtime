@@ -44,7 +44,10 @@ final class MixSnapshotTests: XCTestCase {
         try writeTone(wav)
         try #"{"channels":2,"rate":48000,"buses":{"cue":[1],"keys":[2]}}"#
             .write(to: patch, atomically: true, encoding: .utf8)
-        let snapshot = try await MixSnapshot.read(board: "avantis", device: nil, wav: wav, patch: patch, seconds: 1)
+        // SwiftPM test hosts lack the app's Resources directory in both configurations.
+        let tools = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../spine/tools").standardizedFileURL
+        let snapshot = try await MixSnapshot.read(board: "avantis", device: nil, wav: wav, patch: patch, seconds: 1, listenerDirectory: tools)
         XCTAssertEqual(snapshot.rate, 48000)
         XCTAssertEqual(snapshot.frames, 48000)
         let keys = try XCTUnwrap(snapshot.buses["keys"])
@@ -55,7 +58,7 @@ final class MixSnapshotTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(snapshot.buses["cue"]).peakDBFS)
         XCTAssertTrue(snapshot.notes.contains { $0.contains("cue below") })
         do {
-            _ = try await MixSnapshot.read(board: "avantis", device: nil, wav: wav, patch: patch, seconds: 2)
+            _ = try await MixSnapshot.read(board: "avantis", device: nil, wav: wav, patch: patch, seconds: 2, listenerDirectory: tools)
             XCTFail("Short reads must never return the previous measurement")
         } catch {
             XCTAssertTrue(error.localizedDescription.contains("shorter"), error.localizedDescription)

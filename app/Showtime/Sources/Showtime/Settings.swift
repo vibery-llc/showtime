@@ -128,7 +128,7 @@ struct MacSettings: View {
 
     var body: some View {
         Form {
-            Section("Mixer input") { MixerControls(spine: spine) }
+            Section("Mixer input") { MixerControls(spine: spine); OpenMixCheck() }
             Section("Transcription") { ListeningControls(spine: spine) }
             DisplayRouting(screens: screens)
             Section("Local service and OBS") { ServiceControls(spine: spine) }
