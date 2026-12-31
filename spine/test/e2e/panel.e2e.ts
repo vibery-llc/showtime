@@ -534,3 +534,30 @@ test("home hides the Tracks link without stranding an open Tracks station", asyn
   await expect(settings.getByRole("link", { name: "Tracks" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Tracks" })).toHaveAttribute("aria-current", "page");
 });
+
+test("Enter stays in sharing rehearsal and station navigation with a pending scene", async ({ page }) => {
+  const address = await start(false);
+  await page.goto(address.replace("panel.html", "status.html"));
+  await page.getByRole("combobox", { name: "Production profile" }).selectOption("home");
+  await page.goto(address);
+  await expect(page.locator("#scenenote")).toContainText("Program");
+  const writes: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" && /\/api\/(scene|camera|press|take|rundown)$/.test(r.url())) writes.push(r.url()); });
+  await page.evaluate(() => {
+    (window as any).showtimeHeard("Go to Closing.", true);
+    // Like macOS WebKit, deliver the click without focusing the button on mouse down.
+    document.querySelector(".sharing")!.addEventListener("mousedown", e => e.preventDefault());
+  });
+  const offer = page.locator("#suggestions .go").first();
+  await expect(offer).toBeVisible();
+  for (const label of ["Follow me", "Hold", "Follow me", "Next sample", "Camera"]) {
+    const button = page.locator(".sharing").getByRole("button", { name: label, exact: true });
+    await button.click();
+    await page.keyboard.press("Enter");
+    await expect(offer).toBeVisible({ timeout: 1000 });
+    expect(writes).toEqual([]);
+  }
+  await page.locator("a[data-station=status]").press("Enter");
+  await expect(page).toHaveURL(/status\.html/, { timeout: 2000 });
+  expect(writes).toEqual([]);
+});

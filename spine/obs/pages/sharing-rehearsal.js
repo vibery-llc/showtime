@@ -34,6 +34,9 @@ function mount(template) {
   }
 
   for (const button of modes) button.onclick = () => {
+    // WebKit may leave focus on the page after a pointer click. Keep Enter
+    // inside the walkthrough, away from the panel's suggested-take shortcut.
+    button.focus();
     mode = button.dataset.mode;
     if (mode === 'camera') { sample = 0; include = null; }
     draw();
@@ -47,7 +50,7 @@ function mount(template) {
     sample = (sample + 1) % 4;
     if (sample === 0) include = null;
     draw();
-    if (!question.hidden) question.querySelector('[data-choice=no]').focus();
+    (question.hidden ? advance : question.querySelector('[data-choice=no]')).focus();
   };
   draw();
   template.after(card);
