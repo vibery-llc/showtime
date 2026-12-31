@@ -1452,8 +1452,19 @@ test("linked Tracks keeps the second chorus after a cut and sends chords only to
   const stage = await screen(page, base, state.outputKey, "stage");
   const audience = await screen(page, base, state.outputKey, "audience");
   const lyrics = await screen(page, base, state.outputKey, "lyrics");
+  // Duration alone cannot tell whether playback used the cut or surviving recording.
+  const scheduled = await tracks.evaluateHandle(() => {
+    const ranges: number[][] = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      ranges.push([args[1] ?? 0, args[2] ?? 0]);
+      start.apply(this, args);
+    };
+    return ranges;
+  });
   await tracks.locator("#play").click();
   await expect(page.locator("#grid .tile").first()).toHaveClass(/onair/);
+  expect(await scheduled.jsonValue()).toEqual([[2, 8], [10, 1]]);
   await expect(stage.locator("#nowlabel")).toContainText("Key G");
   await expect(stage.locator("#now b")).toHaveText(["G", "D/F#"]);
   await expect(stage.locator("#then")).toContainText("Stand by");
