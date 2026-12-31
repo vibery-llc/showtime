@@ -10,6 +10,7 @@
     node.textContent = text;
     return node;
   };
+  const manifestLimit = 1024 * 1024;
   const loaded = new Map(); // Retain file handles only. Decode one song at a time.
   let songs = [], selected, song, revision = 0;
   let transport = 0;
@@ -113,8 +114,9 @@
       const wav = files.filter(f => /\.wav$/i.test(f.name));
       const json = files.find(f => f.name.toLowerCase() === 'song.json');
       if (!wav.length) throw Error('Select at least one WAV file.');
-      if (json && json.size > 1024 * 1024) throw Error('Choose a song.json under 1 MB.');
-      const info = json ? JSON.parse(await json.text()) : {};
+      if (json && json.size > manifestLimit) throw Error('Choose a song.json under 1 MB.');
+      const original = json ? await json.text() : '{}';
+      const info = JSON.parse(original);
       if (selected.key && info.key && selected.key !== info.key)
         throw Error('File key ' + info.key + ' differs from Presenter (' + selected.key + '). Check the song.');
       const decoder = new OfflineAudioContext(1, 1, 24000);
@@ -133,7 +135,7 @@
         stems.push({ name: file.name, buffer, locked, included: !locked && role === 'music' });
       }
       if (request !== revision) return;
-      song = { stems, duration, info, parts: sections(info.markers || [], duration) };
+      song = { stems, duration, info, original, parts: sections(info.markers || [], duration) };
       const previous = loaded.get(selected.id);
       const reopening = previous?.files === files;
       if (!reopening) detach(previous);
@@ -312,7 +314,10 @@
   function drawSections() {
     $('sections').replaceChildren();
     $('jump').replaceChildren();
-    $('songText').value = manifest(song.parts.map(p => p.marker));
+    // Adding an implicit start, title or key may exceed the original byte budget.
+    // Applied edits already passed the same limit before being cached.
+    const text = manifest(song.parts.map(p => p.marker));
+    $('songText').value = new Blob([text]).size <= manifestLimit ? text : song.original;
     for (const part of song.parts) {
       const button = el('button', part.label);
       button.title = part.label + ' · ' + clock(part.at);
@@ -330,10 +335,10 @@
     const info = { ...song.info, markers };
     if (!info.title && selected.id) info.title = selected.title;
     if (!info.key && selected.key) info.key = selected.key;
-    for (const stem of song.stems) {
-      if (stem.locked && !Object.hasOwn(info.stems || {}, stem.name)) info.stems = { ...info.stems, [stem.name]: 'cue' };
-    }
-    return JSON.stringify(info, null, 2) + '\n';
+    // Browser audition locks are deliberately broader than native role assignments.
+    // Leave even unassigned roles alone when editing the section markers.
+    const pretty = JSON.stringify(info, null, 2) + '\n';
+    return new Blob([pretty]).size <= manifestLimit ? pretty : JSON.stringify(info);
   }
 
   function downloadSong(text) {
@@ -385,13 +390,14 @@
         }
         parts.splice(index, split ? 0 : 1, { ...(split ? {} : part.marker), at: time, label });
       }
-      const file = new File([manifest(parts)], 'song.json', { type: 'application/json' });
-      if (file.size > 1024 * 1024) {
+      const draft = manifest(parts);
+      const file = new File([draft], 'song.json', { type: 'application/json' });
+      if (file.size > manifestLimit) {
         $('editError').textContent = 'The edited song.json would exceed 1 MB. Shorten the file before editing.';
         return;
       }
       const saved = loaded.get(selected.id);
-      saved.draft = manifest(parts);
+      saved.draft = draft;
       saved.files = [...saved.files.filter(f => f.name.toLowerCase() !== 'song.json'), file];
       song.parts = sections(parts, song.duration);
       loop = null;

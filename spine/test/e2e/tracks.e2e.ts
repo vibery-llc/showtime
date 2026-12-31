@@ -298,3 +298,25 @@ test("a Presenter key change detaches playback but retains applied edits for exp
   const drafts = await page.locator("textarea").evaluateAll(nodes => nodes.map(t => t.value));
   expect(drafts.some(text => text.includes("New intro") && JSON.parse(text).key === "G")).toBe(true);
 });
+
+test("editing never assigns a role to an unassigned stem", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Rescue_Bass.wav")]);
+  await expect(page.locator("#lanes button")).toBeDisabled();
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("Opening");
+  await page.locator("#applySection").click();
+  expect(JSON.parse(await page.locator("#songText").inputValue())).not.toHaveProperty("stems");
+});
+
+test("an imported compact file still fits the importer after export", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const markers = Array.from({ length: 18000 }, (_, slide) => ({ slide, label: "Line", at: 0 }));
+  await page.locator("#files").setInputFiles([
+    wav("Keys.wav"), { ...manifest, buffer: Buffer.from(JSON.stringify({ markers })) },
+  ]);
+  await expect(page.locator("#editSection")).toBeVisible();
+  const text = await page.locator("#songText").inputValue();
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024 * 1024);
+  expect(JSON.parse(text).markers.filter(m => m.slide != null)).toHaveLength(markers.length);
+});
