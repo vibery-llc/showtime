@@ -36,7 +36,12 @@
     var picker = document.getElementById('production-profile');
     if (picker) picker.value = value;
     var tracks = document.querySelector('.stb a[data-station="tracks"]');
-    if (tracks) tracks.hidden = value === 'home' && !tracks.hasAttribute('aria-current');
+    if (tracks) {
+      var hide = value === 'home' && !tracks.hasAttribute('aria-current');
+      // WebKit can activate a hidden link if it still owns keyboard focus.
+      if (hide && document.activeElement === tracks) tracks.blur();
+      tracks.hidden = hide;
+    }
     drawOrder(view && view.service || {});
     window.dispatchEvent(new CustomEvent('showtime:profile', { detail: value }));
   }
