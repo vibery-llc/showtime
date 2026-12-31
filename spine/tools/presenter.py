@@ -2367,7 +2367,7 @@ def do_tracks_take(self, asked, cues):
               and live["showing"] and live["itemId"] == item["id"]
               and type(asked.get("outgoing")) is int and live["slide"] is not None
               and live["slide"] < len(slides) and slides[live["slide"]]["part"] == asked["outgoing"])
-    if (live["black"] or (not manual and (rev != self.rev or take != live["take"]))
+    if ((live["black"] and asked.get("start") is not True) or (not manual and (rev != self.rev or take != live["take"]))
             or asked.get("key") != key or type(part) is not int or not 0 <= part < len(order)
             or asked.get("parts") != [song["sections"][i]["label"] for i in order]):
         raise PresenterError("Presenter changed or the sections no longer match. Check the song before linking again.")

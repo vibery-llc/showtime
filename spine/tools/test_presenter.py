@@ -1820,6 +1820,10 @@ def tracks_sections(tmp):
         stale = dict(take, rev=p.rev, take=p.live["take"])
         check(not p.change({"command": "clear"})["live"].get("tracks") and refused(lambda: p.change(stale)),
               "Clear releases Tracks and rejects a delayed take even if the take counter is unchanged")
+        fresh = dict(stale, rev=p.rev)
+        check(refused(lambda: p.change(fresh)) and not refused(lambda: p.change(dict(fresh, start=True))),
+              "after Clear all only deliberate Play with a fresh revision can restore output")
+        p.change({"command": "clear"})
     for bad in ({"itemId": other}, {"songId": "missing"}, {"section": True}, {"order": [1, 0]}, {"was": "Old"},
                 {"label": "VERSE 1"}, {"label": "A, B"}, {"label": " "}, {"label": "a" * 41}):
         check(refused(lambda: p.change({**rename, **bad})), f"unsafe section rename refused {bad}")

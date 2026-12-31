@@ -200,10 +200,12 @@
     if (sending || link.last === index) return;
     const current = link;
     sending = true;
+    const start = !!link.start;
+    link.start = false;
     const outgoing = link.last;
     link.last = index;
     try {
-      const state = await command({ command:'tracks.take', outgoing, parts:link.plan.labels, part:index,
+      const state = await command({ command:'tracks.take', start, outgoing, parts:link.plan.labels, part:index,
         key:link.plan.key, rev:presenter.rev, take:presenter.live.take });
       if (link === current) presenter = state;
     } catch (e) {
@@ -740,11 +742,12 @@
       if (link) {
         const { status, data } = await window.ShowtimeBar.ask('GET', '/api/presenter');
         if (transport !== attempt || !link) return;
-        if (status !== 200 || data.live.black || !same(link.plan, arrangement(data))) {
+        if (status !== 200 || !same(link.plan, arrangement(data))) {
           unlock('Check Presenter and the current song before linking again.');
           return;
         }
         presenter = data;
+        link.start = true; // Only an explicit Play may restore a cleared output.
       }
       $('notice').textContent = '';
       play();
