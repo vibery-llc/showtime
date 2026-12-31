@@ -37,6 +37,7 @@
     const heads = item.slides.filter(s => s.piece === 0);
     if (!heads.length || heads.some((s, i) => s.part !== i)) return null;
     return { itemId: item.id, songId: item.songId, key: item.key || item.song?.key || '',
+      repeats: item.recordingRepeats || [], sources: item.song?.sections?.map(s => s.label),
       order: heads.map(s => s.section), labels: heads.map(s => s.label) };
   }
 
@@ -61,7 +62,7 @@
       if (!matches.length) throw Error('Missing audio for “' + label + '”. Match the section names before locking.');
       const occurrence = used.get(name) || 0;
       used.set(name, occurrence + 1);
-      const clip = matches.find(p => p.at === preferred[i]) ||
+      const clip = matches[plan.repeats[i] % matches.length] || matches.find(p => p.at === preferred[i]) ||
         matches.find(p => !reserved.has(p.at)) || matches[occurrence % matches.length];
       reserved.add(clip.at);
       const part = { ...clip, label, section: plan.order[i], at, from: clip.at, end: at + (clip.end - clip.at) };
@@ -139,17 +140,24 @@
     if (same(old, plan) && previous === song.parts) return;
     $('sectionDialog').close();
     const replacements = new Map();
-    // The Presenter rename command preserves source indices, including repeats.
-    for (const [i, index] of old.order.entries()) {
-      const next = plan.order.indexOf(index);
-      if (next !== -1 && old.labels[i] !== plan.labels[next])
-        replacements.set(family(old.labels[i]), plan.labels[next]);
+    // Reordering blocks in the words editor changes indices, not recording labels.
+    const before = old.sources || old.labels;
+    const after = plan.sources || plan.labels;
+    const gone = [...new Set(before.filter(label => !after.includes(label)))];
+    const added = [...new Set(after.filter(label => !before.includes(label)))];
+    if (gone.length && added.length) {
+      if (gone.length !== 1 || added.length !== 1 || before.length !== after.length ||
+          before.some((label, i) => label !== after[i] && label !== gone[0])) {
+        unlock('Presenter changed multiple sections. Check recording names before locking again.');
+        return;
+      }
+      replacements.set(family(gone[0]), added[0]);
     }
     const parts = link.source.map(p => ({...p.marker, label: replacements.get(family(p.label)) || p.label}));
     const text = manifest(parts);
     if (new Blob([text]).size > manifestLimit) throw Error('Updated song.json exceeds 1 MB.');
+    const aligned = align(sections(parts, link.source.at(-1).end), plan, previous);
     if (replacements.size) link.source = saveRecording(parts, text);
-    const aligned = align(link.source, plan, previous);
     installOrder(plan, aligned);
     $('notice').textContent = 'Presenter arrangement updated. Check the sections before playing.';
   }
@@ -175,7 +183,8 @@
     editing = true;
     $('deck').inert = true;
     try {
-      const state = await command({ command:'tracks.order', order, next, was:labels });
+      const state = await command({ command:'tracks.order', order, next, was:labels,
+        places: clips.map(p => song.parts.indexOf(p)), recordingRepeats: link.plan.repeats });
       if (link !== current) return;
       presenter = state;
       refreshLink(state, clips);

@@ -1401,6 +1401,8 @@ test("Presenter links section names while keeping repeated jumps distinct", asyn
   await expect(parts).toHaveCount(4);
   await page.locator("#chips .chip").nth(1).locator("button").click();
   await expect(parts).toHaveCount(3);
+  const snapshot = await (await page.request.get(base + "/api/presenter", {headers})).json();
+  expect(snapshot.service.items[0].recordingRepeats).toEqual([0,0,1]);
   await expect(parts.nth(1)).toContainText("Verse 2");
   await expect(parts.nth(2)).toContainText("Bridge");
   await expect(page.locator("#grid .onair")).toHaveCount(0);

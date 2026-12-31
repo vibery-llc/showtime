@@ -2087,6 +2087,7 @@ def do_service_add(self, asked, cues):
             order = (self.songs[song_id].get("arrangements") or {}).get(name)
             if order is None:
                 raise PresenterError(f'The song has no arrangement called "{name}".')
+            item.pop("recordingRepeats", None)
             item.update(order=order, arrangement=name)
     elif kind == "text":
         title = asked.get("title", "")
@@ -2196,6 +2197,7 @@ def do_service_update(self, asked, cues):
         song = self.songs.get(item["songId"])
         if song and asked["order"].strip():
             song_slides(dict(song, order=asked["order"]), self.settings["linesPerSlide"])   # a missing section or too many slides is refused
+        item.pop("recordingRepeats", None)
         item["order"] = asked["order"].strip()
         item.pop("arrangement", None)
     if "arrangement" in asked:
@@ -2203,6 +2205,7 @@ def do_service_update(self, asked, cues):
             raise PresenterError("Only a song has arrangements.")
         song = self.songs.get(item["songId"])
         if not asked["arrangement"]:
+            item.pop("recordingRepeats", None)
             item.update(order="")   # the song's own order
             item.pop("arrangement", None)
         else:
@@ -2210,6 +2213,7 @@ def do_service_update(self, asked, cues):
             order = (song.get("arrangements") or {}).get(name) if song else None
             if order is None:
                 raise PresenterError(f'The song has no arrangement called "{name}".')
+            item.pop("recordingRepeats", None)
             item.update(order=order, arrangement=name)
     if "loop" in asked:
         if item["type"] not in ("video", "text", "pictures"):
@@ -2352,6 +2356,29 @@ def do_tracks_order(self, asked, cues):
         raise PresenterError("Clear the song before changing its order.")
     revision = dict(item, order=_stored_order(song, indexes))
     revision.pop("arrangement", None)
+    revision.pop("recordingRepeats", None)
+    # Positions distinguish two adjacent choruses even when their labels are identical.
+    # Persist the zero-based recording occurrence, independent of slide boundaries.
+    if "places" in asked:
+        places = asked["places"]
+        saved = item.get("recordingRepeats", [])
+        if (not isinstance(places, list) or len(places) != len(indexes)
+                or asked.get("recordingRepeats") != saved
+                or any(pos is not None and (type(pos) is not int or not 0 <= pos < len(order)
+                                            or order[pos] != index)
+                       for pos, index in zip(places, indexes))):
+            raise PresenterError("The section positions changed. Refresh the song and try again.")
+        previous = saved or [order[:i].count(section) for i, section in enumerate(order)]
+        if len(previous) != len(order):
+            raise PresenterError("Reset the arrangement before changing the section positions.")
+        repeats = []
+        for pos, section in zip(places, indexes):
+            if pos is None:
+                used = {n for n, i in zip(repeats, indexes) if i == section}
+                repeats.append(next(n for n in range(len(used) + 1) if n not in used))
+            else:
+                repeats.append(previous[pos])
+        revision["recordingRepeats"] = repeats
     song_slides(dict(song, order=revision["order"]), self.settings["linesPerSlide"])
     self._replace_revision(item, revision)
 

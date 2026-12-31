@@ -439,7 +439,7 @@ test("Presenter reflow keeps the repeat, service removal skips its audio and rem
     }
     const slides = order.flatMap((section,part) => Array.from({ length: section===1 ? 3 : 1 },
       (_,piece) => ({ label:names[section], part, section, piece })));
-    await route.fulfill({json:{rev,live:{take:0},service:{items:[{...items[0],songId:"s",slides}]}}});
+    await route.fulfill({json:{rev,live:{take:0},service:{items:[{...items[0],songId:"s",recordingRepeats:order.length === 3 && order[1]===2 ? [0,0,1] : undefined,slides}]}}});
   });
   await page.reload();
   await expect(page.locator("#setlist")).toContainText("Open Sky");
@@ -451,6 +451,9 @@ test("Presenter reflow keeps the repeat, service removal skips its audio and rem
   rev++;
   await expect(page.locator("#jump option")).toHaveCount(3);
   await expect(page.locator("#duration")).toHaveText("0:02", {timeout:1200});
+  await page.locator("#lock").click();
+  await page.locator("#lock").click();
+  await expect(page.locator("#duration")).toHaveText("0:02",{timeout:900});
   order = [0,1,2,1];
   rev++;
   await expect(page.locator("#jump option")).toHaveCount(4);

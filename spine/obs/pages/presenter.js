@@ -511,17 +511,20 @@
     var current = sungOrder(it);
     var chips = document.createElement('div'); chips.id = 'chips'; chips.className = 'chips';
     var dragged = null;
-    function send(indexes) {
+    function send(indexes, places) {
       if (!indexes.length) { note('A song needs at least one section in its order.'); return; }
-      act({ command: 'service.update', id: it.id, order: orderText(song, indexes) }).catch(function () {});
+      act({ command: 'tracks.order', itemId: it.id, songId: it.songId, order: current,
+        was: current.map(function (i) { return song.sections[i].label; }),
+        next: indexes, places: places, recordingRepeats: it.recordingRepeats || [] }).catch(function () {});
     }
+    var positions = current.map(function (_, i) { return i; });
     current.forEach(function (index, place) {
       var section = song.sections[index];
       var chip = document.createElement('span'); chip.className = 'chip'; chip.draggable = true; chip.style.background = section.color;
       chip.dataset.place = place; chip.title = section.label + ': drag to move it';
       chip.textContent = section.label;
       var out = document.createElement('button'); out.type = 'button'; out.textContent = '×'; out.setAttribute('aria-label', 'Take ' + section.label + ' out of the order at place ' + (place + 1));
-      out.addEventListener('click', function () { var next = current.slice(); next.splice(place, 1); send(next); });
+      out.addEventListener('click', function () { var next = current.slice(); next.splice(place, 1); send(next, positions.filter(function (i) { return i !== place; })); });
       chip.appendChild(out);
       chip.addEventListener('dragstart', function (e) { dragged = place; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(place)); });
       chip.addEventListener('dragover', function (e) { e.preventDefault(); chip.classList.add('over'); });
@@ -532,13 +535,15 @@
         if (from === place || isNaN(from)) return;
         var next = current.slice(), moved = next.splice(from, 1)[0];
         next.splice(place, 0, moved);
-        send(next);
+        var places = positions.slice();
+        places.splice(place, 0, places.splice(from, 1)[0]);
+        send(next, places);
       });
       chips.appendChild(chip);
     });
     var adds = document.createElement('span'); adds.className = 'adds';
     song.sections.forEach(function (section, index) {
-      var add = button('+ ' + section.label, 'Add ' + section.label + ' at the end', function () { send(current.concat([index])); });
+      var add = button('+ ' + section.label, 'Add ' + section.label + ' at the end', function () { send(current.concat([index]), positions.concat([null])); });
       add.className = 'add';
       adds.appendChild(add);
     });
