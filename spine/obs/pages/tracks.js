@@ -1,5 +1,5 @@
 // A local audition bus. Only a deliberate music selection AND Monitor can reach
-// the browser's default output. No MIDI, upload, or transport on the room spine.
+// the browser's default output. Presenter transport requires an explicit lock for each song.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -14,7 +14,197 @@
   const loaded = new Map(); // Retain file handles only. Decode one song at a time.
   let songs = [], selected, song, revision = 0;
   let transport = 0;
-  let audio, sources = [], started = null, offset = 0, loop, frame, monitoring = false, loading = false;
+  let audio, sources = [], started = null, offset = 0, loop, frame, heartbeat, monitoring = false, loading = false;
+
+  // Presenter owns the arrangement. The WAVs and their markers stay in recording order.
+  const family = label => label.trim().replace(/\s+/g, ' ').toLowerCase();
+  const palette = {
+    prechorus: '#e08a2e', postchorus: '#c9572c', chorus: '#d9476b', refrain: '#d9476b',
+    bridge: '#8a55d6', tag: '#2f9e6a', hook: '#2f9e6a', vamp: '#2f9e6a',
+    intro: '#6b7686', outro: '#6b7686', ending: '#6b7686', interlude: '#6b7686',
+    instrumental: '#6b7686', turnaround: '#6b7686', coda: '#6b7686', blank: '#3a4250'
+  };
+  function sectionColor(label) {
+    const name = family(label).replace(/[\s-]/g, '');
+    return palette[Object.keys(palette).find(k => name.startsWith(k))] || '#3f7bd9';
+  }
+
+  let presenter, link, sending = false, editing = false;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function arrangement(state) {
+    const item = state?.service.items.find(i => i.id === selected?.id);
+    if (!item?.songId) return null;
+    const heads = item.slides.filter(s => s.piece === 0);
+    if (!heads.length || heads.some((s, i) => s.part !== i)) return null;
+    return { itemId: item.id, songId: item.songId, key: item.key || item.song?.key || '',
+      order: heads.map(s => s.section), labels: heads.map(s => s.label) };
+  }
+
+  // Keep each occurrence's original audio range, even after removing another repeat.
+  function align(source, plan, previous = []) {
+    // Keep the unchanged prefix and suffix when Presenter inserts or cuts a repeat.
+    const preferred = [];
+    let first = 0;
+    while (first < previous.length && previous[first].section === plan.order[first]) {
+      preferred[first] = previous[first].from;
+      first++;
+    }
+    for (let i = plan.order.length - 1, j = previous.length - 1;
+      i >= first && j >= first && previous[j].section === plan.order[i]; i--, j--)
+      preferred[i] = previous[j].from;
+    const reserved = new Set(preferred);
+    const used = new Map();
+    let at = 0;
+    return plan.labels.map((label, i) => {
+      const name = family(label);
+      const matches = source.filter(p => family(p.label) === name);
+      if (!matches.length) throw Error('Missing audio for “' + label + '”. Match the section names before locking.');
+      const occurrence = used.get(name) || 0;
+      used.set(name, occurrence + 1);
+      const clip = matches.find(p => p.at === preferred[i]) ||
+        matches.find(p => !reserved.has(p.at)) || matches[occurrence % matches.length];
+      reserved.add(clip.at);
+      const part = { ...clip, label, section: plan.order[i], at, from: clip.at, end: at + (clip.end - clip.at) };
+      at = part.end;
+      return part;
+    });
+  }
+
+  function showLink() {
+    const plan = arrangement(presenter);
+    $('lock').hidden = !plan && !link;
+    $('lock').setAttribute('aria-pressed', !!link);
+    $('lock').textContent = link ? 'Unlock Presenter' : 'Lock to Presenter';
+    $('lock').disabled = editing || sending || (!link && started !== null);
+    $('syncNote').hidden = !plan && !link;
+    $('syncNote').textContent = link
+      ? 'Linked · Play sends sections to Presenter outputs. Names and order are shared. WAV files stay unchanged.'
+      : 'Lock to share edits and send section starts to Presenter outputs during playback.';
+    $('orderTools').hidden = !link;
+    $('split').hidden = !!link;
+    $('editSection').textContent = link ? 'Rename section' : 'Edit section';
+  }
+
+  function unlock(reason) {
+    if (!link) return;
+    const original = link.source;
+    link = null;
+    $('sectionDialog').close();
+    stop();
+    song.parts = original;
+    song.duration = original.at(-1).end;
+    drawPlayer();
+    if (reason) $('notice').textContent = reason;
+  }
+
+  function installOrder(plan, parts) {
+    stop();
+    link.plan = plan;
+    link.last = -1;
+    song.parts = parts;
+    song.duration = parts.at(-1).end;
+    drawPlayer();
+  }
+
+  $('lock').onclick = () => {
+    if (link) return unlock('Unlinked. Showing the original recording order.');
+    const plan = arrangement(presenter);
+    if (!plan || !song || started !== null) return;
+    try {
+      const position = partAt(offset);
+      const parts = align(song.parts, plan);
+      const target = parts.find(p => p.from === position.at);
+      link = { plan, source: song.parts, last: -1 };
+      installOrder(plan, parts);
+      if (target) seek(target.at);
+      $('notice').textContent = '';
+    } catch (e) { $('notice').textContent = e.message; }
+  };
+
+  function saveRecording(parts, draft) {
+    const saved = loaded.get(selected.id);
+    saved.draft = draft;
+    saved.files = [...saved.files.filter(f => f.name.toLowerCase() !== 'song.json'),
+      new File([draft], 'song.json', { type: 'application/json' })];
+    return sections(parts, link ? link.source.at(-1).end : song.duration);
+  }
+
+  function refreshLink(state, previous = song.parts) {
+    const plan = arrangement(state);
+    const old = link.plan;
+    if (!plan || plan.songId !== old.songId || plan.key !== old.key) {
+      unlock('Presenter changed the song or key. Check the set before locking again.');
+      return;
+    }
+    if (same(old, plan) && previous === song.parts) return;
+    $('sectionDialog').close();
+    const replacements = new Map();
+    // The Presenter rename command preserves source indices, including repeats.
+    for (const [i, index] of old.order.entries()) {
+      const next = plan.order.indexOf(index);
+      if (next !== -1 && old.labels[i] !== plan.labels[next])
+        replacements.set(family(old.labels[i]), plan.labels[next]);
+    }
+    const parts = link.source.map(p => ({...p.marker, label: replacements.get(family(p.label)) || p.label}));
+    const text = manifest(parts);
+    if (new Blob([text]).size > manifestLimit) throw Error('Updated song.json exceeds 1 MB.');
+    if (replacements.size) link.source = saveRecording(parts, text);
+    const aligned = align(link.source, plan, previous);
+    installOrder(plan, aligned);
+    $('notice').textContent = 'Presenter arrangement updated. Check the sections before playing.';
+  }
+
+  async function command(action) {
+    const { itemId, songId } = link.plan;
+    const r = await window.ShowtimeBar.ask('POST', '/api/presenter', {itemId, songId, ...action});
+    if (r.status !== 200) throw Error(r.data.error || 'Could not update Presenter.');
+    return r.data;
+  }
+
+  async function changeOrder(direction) {
+    if (!link || sending || editing || started !== null) return;
+    const current = link;
+    const {order, labels} = link.plan;
+    const index = song.parts.indexOf(partAt(offset));
+    const next = [...order];
+    const clips = [...song.parts];
+    const [clip] = clips.splice(index, 1);
+    if (direction) clips.splice(index + direction, 0, clip);
+    const [section] = next.splice(index, 1);
+    if (direction) next.splice(index + direction, 0, section);
+    editing = true;
+    $('deck').inert = true;
+    try {
+      const state = await command({ command:'tracks.order', order, next, was:labels });
+      if (link !== current) return;
+      presenter = state;
+      refreshLink(state, clips);
+      if (link) seek(song.parts[Math.min(index + direction, song.parts.length - 1)].at);
+    } catch (e) { if (link === current) $('notice').textContent = e.message; }
+    finally { editing = false; $('deck').inert = loading; showLink(); }
+  }
+  $('earlier').onclick = () => changeOrder(-1);
+  $('later').onclick = () => changeOrder(1);
+  $('omit').onclick = () => changeOrder(0);
+
+  // A single in-flight take prevents a late response from replacing a newer position.
+  async function follow(index, t) {
+    if (!link || editing || started === null) return;
+    const wrapped = t < link.time;
+    link.time = t;
+    if (wrapped) link.last = -1;
+    if (sending || link.last === index) return;
+    const current = link;
+    sending = true;
+    link.last = index;
+    try {
+      const state = await command({ command:'tracks.take', parts:link.plan.labels, part:index,
+        key:link.plan.key, rev:presenter.rev, take:presenter.live.take });
+      if (link === current) presenter = state;
+    } catch (e) {
+      if (link === current) unlock('Presenter sync stopped. ' + e.message);
+    } finally { sending = false; showLink(); if (started === null) tick(); }
+  }
 
   function drawSet() {
     $('count').textContent = songs.length;
@@ -31,6 +221,7 @@
   }
 
   function select(item) {
+    link = null;
     $('sectionDialog').close();
     revision++;
     loading = false;
@@ -104,6 +295,7 @@
   }
 
   async function load(files) {
+    unlock();
     const request = ++revision;
     loading = true;
     stop();
@@ -168,6 +360,7 @@
   function halt() {
     transport++;
     cancelAnimationFrame(frame);
+    clearInterval(heartbeat);
     sources.forEach(s => { s.stop(); s.disconnect(); });
     sources = [];
     started = null;
@@ -195,19 +388,40 @@
   }
 
   function play() {
+    if (link) link.last = -1;
     if (offset >= song.duration) offset = loop?.at || 0;
-    sources = song.stems.filter(s => !s.locked).map(s => {
-      const source = audio.createBufferSource();
-      source.buffer = s.buffer;
-      source.loop = !!loop;
-      if (loop) { source.loopStart = loop.at; source.loopEnd = loop.end; }
-      s.gain = audio.createGain();
-      source.connect(s.gain).connect(audio.destination);
-      return source;
-    });
+    const schedule = [];
+    const spans = loop ? [loop] : link ? song.parts.filter(p => p.end > offset) :
+      [{ at: 0, end: song.duration }];
+    for (const stem of song.stems.filter(s => !s.locked)) {
+      stem.gain = audio.createGain();
+      stem.gain.connect(audio.destination);
+      for (const part of spans) {
+        const source = audio.createBufferSource();
+        const from = part.from ?? part.at;
+        const start = Math.max(offset, part.at);
+        source.buffer = stem.buffer;
+        if (loop) {
+          source.loop = true;
+          source.loopStart = from;
+          source.loopEnd = from + (part.end - part.at);
+        }
+        source.connect(stem.gain);
+        schedule.push({source, delay: start - offset, at: from + (start - part.at), length: part.end - start});
+      }
+    }
+    sources = schedule.map(s => s.source);
     mix();
     started = audio.currentTime;
-    sources.forEach(s => s.start(started, offset));
+    // Background tabs can play audio while the browser suspends visual frames.
+    if (link) heartbeat = setInterval(() => {
+      cancelAnimationFrame(frame);
+      tick();
+    }, 200);
+    for (const s of schedule) {
+      if (loop) s.source.start(started, s.at);
+      else s.source.start(started + s.delay, s.at, s.length);
+    }
     $('play').setAttribute('aria-label', 'Pause');
     $('play').querySelector('path').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z');
     tick();
@@ -237,7 +451,12 @@
     const part = partAt(t);
     const index = song.parts.indexOf(part);
     const at = Number(t.toFixed(3));
-    $('editSection').disabled = started !== null;
+    $('editSection').disabled = started !== null || sending;
+    $('earlier').disabled = started !== null || index === 0 || sending;
+    $('later').disabled = started !== null || index === song.parts.length - 1 || sending;
+    $('omit').disabled = started !== null || song.parts.length < 2 || sending;
+    $('lock').disabled = editing || sending || (!link && started !== null);
+    follow(index, t);
     $('split').disabled = started !== null || at <= part.at || at >= part.end;
     if ($('jump').selectedIndex !== index) $('jump').selectedIndex = index;
     $('current').textContent = part.label + ' · ' + clock(part.end - part.at) + (loop ? ' · Looping' : '');
@@ -268,11 +487,17 @@
     ctx.fillStyle = color;
     const buffer = stem.buffer;
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
-    const step = buffer.length / canvas.width;
+    const step = song.duration / canvas.width;
+    let segment = 0;
     for (let x = 0; x < canvas.width; x++) {
       let peak = 0;
+      while (segment + 1 < song.parts.length && song.parts[segment].end <= x * step) segment++;
+      const part = song.parts[segment];
+      const shift = (part.from ?? part.at) - part.at;
+      const left = Math.max(0, Math.floor((x * step + shift) * buffer.sampleRate));
+      const right = Math.min(buffer.length, Math.ceil((Math.min(part.end, (x + 1) * step) + shift) * buffer.sampleRate));
       for (const channel of channels) {
-        for (let i = Math.floor(x * step); i < Math.floor((x + 1) * step); i++)
+        for (let i = left; i < right; i++)
           peak = Math.max(peak, Math.abs(channel[i]));
       }
       const height = Math.max(1, Math.sqrt(peak) * 70);
@@ -292,6 +517,7 @@
 
   function drawPlayer() {
     metadata();
+    showLink();
     $('deck').inert = loading;
     $('deck').hidden = !song;
     $('empty').hidden = !!song;
@@ -359,12 +585,13 @@
     $('jump').replaceChildren();
     // Adding an implicit start, title or key may exceed the original byte budget.
     // Applied edits already passed the same limit before being cached.
-    const text = manifest(song.parts.map(p => p.marker));
+    const text = manifest((link?.source || song.parts).map(p => p.marker));
     $('songText').value = new Blob([text]).size <= manifestLimit ? text : song.original;
     for (const [i, part] of song.parts.entries()) {
       const button = el('button', '');
       button.append(el('span', part.label));
       const jump = el('button', '');
+      for (const node of [jump, button]) node.style.setProperty('--part-color', sectionColor(part.label));
       jump.append(el('b', String(i + 1)), el('span', part.label));
       jump.title = button.title = part.label + ' · ' + clock(part.at);
       button.setAttribute('aria-label', (i + 1) + ' · ' + button.title);
@@ -418,15 +645,18 @@
     $('editorContext').textContent = selected.title + ' · ' + part.label;
     $('sectionName').value = split ? '' : part.label;
     $('sectionTime').value = at;
-    $('sectionTime').disabled = first;
-    $('removeSection').hidden = split;
+    const repeats = song.parts.filter(p => family(p.label) === family(part.label)).length;
+    if (!split && repeats > 1) $('editorContext').textContent += ' · Rename all ' + repeats + ' repeats';
+    $('sectionTime').disabled = first || !!link;
+    $('removeSection').hidden = split || !!link;
     $('removeSection').disabled = first;
     $('editError').textContent = '';
     $('editHint').textContent = first ? 'The first section always starts at zero.'
       : 'Start after ' + before + 's and before ' + part.end + 's. Slide cues stay at their original times.';
-    function commit(remove) {
+    if (link) $('editHint').textContent = 'Rename this source section in Presenter and all repeats. Unlock to edit recording times.';
+    async function commit(remove) {
       if (!dialog.open || started !== null || loading) return;
-      const parts = song.parts.map(p => p.marker);
+      const parts = (link?.source || song.parts).map(p => p.marker);
       const time = $('sectionTime').valueAsNumber;
       const label = $('sectionName').value.trim();
       if (remove) {
@@ -437,7 +667,12 @@
           $('editError').textContent = 'Enter a name and a start time within the section limits.';
           return;
         }
-        parts.splice(index, split ? 0 : 1, { ...(split ? {} : part.marker), at: time, label });
+        if (!split) {
+          for (const [i, marker] of parts.entries()) {
+            if (family(marker.label) === family(part.label)) parts[i] = { ...marker, label };
+          }
+        }
+        if (!link) parts.splice(index, split ? 0 : 1, { ...(split ? {} : part.marker), at: time, label });
       }
       const draft = manifest(parts);
       const file = new File([draft], 'song.json', { type: 'application/json' });
@@ -445,10 +680,24 @@
         $('editError').textContent = 'The edited song.json would exceed 1 MB. Shorten the file before editing.';
         return;
       }
-      const saved = loaded.get(selected.id);
-      saved.draft = draft;
-      saved.files = [...saved.files.filter(f => f.name.toLowerCase() !== 'song.json'), file];
-      song.parts = sections(parts, song.duration);
+      if (link) {
+        if (editing || remove || split) return;
+        const current = link;
+        editing = true;
+        $('applySection').disabled = true;
+        try {
+          const state = await command({command:'section.rename', order:link.plan.order, section:part.section, was:part.label, label});
+          if (link !== current) return;
+          presenter = state;
+          dialog.close();
+          refreshLink(state);
+          if (link) seek(song.parts[index].at);
+        } catch (e) {
+          if (link === current) $('editError').textContent = e.message;
+        } finally { editing = false; $('applySection').disabled = false; showLink(); }
+        return;
+      }
+      song.parts = saveRecording(parts, draft);
       loop = null;
       offset = remove ? part.at : time;
       dialog.close();
@@ -505,6 +754,7 @@
     loaded.clear();
     $('detached').replaceChildren();
     select(songs[0]);
+    presenter = null;
     if (audio) audio.close().catch(() => {});
     audio = null;
   });
@@ -514,19 +764,30 @@
       const { status, data } = await window.ShowtimeBar.ask('GET', '/api/presenter');
       if (status !== 200) throw Error(data.error || 'Presenter is not answering.');
       $('connection').textContent = '';
-      updateSet(data.service.items);
+      if (!sending && !editing && (!link || data.rev >= presenter.rev)) {
+        const prior = presenter;
+        presenter = data;
+        updateSet(data.service.items);
+        if (link) {
+          if (prior.live.showing && !data.live.showing && started !== null) unlock('Presenter cleared. Playback stopped.');
+          else refreshLink(data);
+        }
+        showLink();
+      }
       const m = data.settings?.midi || {}, s = data.midi || {}, h = s.heard;
       $('followmode').textContent = m.inputMode === 'index' ? 'Yes, each note picks a slide' + (m.inputChannel ? ' (channel ' + m.inputChannel + ')' : '') : 'No, following is off';
       $('input').textContent = m.input || 'None chosen';
       $('heard').textContent = h ? h.type + ' ' + h.number + ' (value ' + h.value + ') on channel ' + h.channel + (h.at ? ' at ' + h.at : '') : 'Nothing yet';
       $('why').textContent = s.why || '';
     } catch (e) {
+      unlock('Lost contact with Presenter.');
+      presenter = null;
       if (!selected) updateSet([]);
       for (const id of ['followmode', 'input', 'heard']) $(id).textContent = 'Unknown';
       $('why').textContent = '';
       $('connection').textContent = 'Set unavailable. ' + e.message;
     }
-    setTimeout(poll, 3000);
+    setTimeout(poll, link ? 650 : 3000);
   }
   updateSet([]);
   poll();

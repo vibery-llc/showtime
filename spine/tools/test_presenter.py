@@ -1777,6 +1777,99 @@ def chordpro_tabs(tmp):
           "a brace phrase behind a U+2028 break in plain words stays plain, with no source invented")
 
 
+def tracks_sections(tmp):
+    midi = FakeMidi()
+    path = Path(tmp) / "tracks"
+    p = P.Presenter(path, midi)
+    song = {"title": "Rehearsal", "key": "C", "order": "V1 C V1 C",
+            "sections": [{"label": "Verse 1", "text": "First"},
+                         {"label": "Chorus", "text": "One\n\nTwo", "cue": {"note": 20}, "cues": {"1": {"note": 22}}}],
+            "arrangements": {"Short": "C V1 C"}}
+    sid = p.change({"command": "song.save", "song": song})["made"]
+    add = {"command": "service.add", "type": "song", "songId": sid}
+    item = p.change(dict(add, arrangement="Short"))["made"]
+    other = p.change(add)["made"]
+    p.change({"command": "service.update", "id": item, "key": "G"})
+    p._item(item)["music"] = {"sourceKey": "C", "sections": {"Chorus": "[C]One\n\nTwo"}}
+    p._item(item)["cue"] = {"note": 30, "velocity": 80, "channel": 1}
+    take = {"command": "tracks.take", "itemId": item, "songId": sid, "key": "G", "part": 2,
+            "parts": ["Chorus", "Verse 1", "Chorus"], "take": p.live["take"], "rev": p.rev}
+    rename = {"command": "section.rename", "songId": sid, "itemId": item, "section": 1,
+              "was": "Chorus", "order": [1, 0, 1], "label": "Bridge"}
+    for bad in ({"itemId": other}, {"songId": "missing"}, {"part": True}, {"part": 3}, {"key": "C"},
+                {"rev": p.rev - 1}, {"take": -1}, {"parts": ["Chorus", "Chorus", "Verse 1"]}):
+        check(refused(lambda: p.change({**take, **bad})), f"Tracks rejects a wrong binding {bad}")
+    check(not p.live["showing"] and not midi.sent, "rejected jumps leave the screens and MIDI untouched")
+    try:
+        live = p.change(take)["live"]
+    except P.PresenterError as error:
+        check(False, f"Tracks can jump to the second chorus without sending MIDI ({error})")
+    else:
+        check(live["slide"] == 3 and live.get("tracks") and not midi.sent and not p.cues_sent,
+              "Tracks jumps to the second chorus, at its first slide, without sending MIDI")
+        check(refused(lambda: p.change(take)), "a delayed Tracks retry cannot replay an old jump")
+        check(refused(lambda: p.change(dict(rename, itemId=other, order=[0, 1, 0, 1]))),
+              "a song live from another service slot cannot be renamed")
+        manual = p.change({"command": "take", "itemId": item, "slide": 2})
+        check(not manual["live"].get("tracks"), "manual takes end Tracks ownership")
+        p.change(dict(take, rev=p.rev, take=p.live["take"]))
+        stale = dict(take, rev=p.rev, take=p.live["take"])
+        check(not p.change({"command": "clear"})["live"].get("tracks") and refused(lambda: p.change(stale)),
+              "Clear releases Tracks and rejects a delayed take even if the take counter is unchanged")
+    for bad in ({"itemId": other}, {"songId": "missing"}, {"section": True}, {"order": [1, 0]}, {"was": "Old"},
+                {"label": "VERSE 1"}, {"label": "A, B"}, {"label": " "}, {"label": "a" * 41}):
+        check(refused(lambda: p.change({**rename, **bad})), f"unsafe section rename refused {bad}")
+    try:
+        p.change(rename)
+    except P.PresenterError as error:
+        check(False, f"renaming a section updates every arrangement without changing words or cues ({error})")
+        return
+    restored = P.Presenter(path)
+    first, second = restored.state()["service"]["items"]
+    check([s["label"] for s in first["slides"]] == ["Bridge", "Bridge", "Verse 1", "Bridge", "Bridge"]
+          and [s["section"] for s in second["slides"]] == [0, 1, 1, 0, 1, 1]
+          and first["arrangement"] == "Short"
+          and P.resolve_order(dict(restored.songs[sid], order=first["song"]["arrangements"]["Short"])) == [1, 0, 1],
+          "section rename preserves the library, named and service orders across restart")
+    check(first["slides"][0]["chart"] == "[C]One" and first["slides"][3]["color"] == P.color_of("Bridge")
+          and [s["cue"]["note"] for s in first["slides"] if s.get("cue")] == [20, 22, 20, 22],
+          "renamed sections keep borrowed chords and slide cues, and share one color")
+    chart_copy = P.Presenter(path)
+    chart_copy._item(item)["music"]["sections"]["Intro"] = "[C]First"
+    check(refused(lambda: chart_copy.change(dict(rename, section=0, was="Verse 1", label="Intro"))),
+          "a rename cannot attach an unrelated chart with matching words")
+    p = P.Presenter(path)
+    arrange = {"command": "tracks.order", "itemId": item, "songId": sid, "order": [1, 0, 1],
+               "next": [0, 0], "was": ["Bridge", "Verse 1", "Bridge"]}
+    for bad in ({"order": [0, 1]}, {"was": ["Bridge"]}, {"songId": "missing"}, {"next": [2]},
+                {"next": []}, {"next": [True]}, {"next": [-1]}, {"next": "V1"}):
+        check(refused(lambda: p.change({**arrange, **bad})), f"unsafe Tracks order refused {bad}")
+    p.change({"command": "take", "itemId": item, "slide": 3})
+    check(refused(lambda: p.change(arrange)), "Tracks cannot rearrange the item on screen")
+    p.change({"command": "clear", "layer": "slide"})
+    before = p.songs[sid]
+    stale = dict(take, rev=p.rev, take=p.live["take"], parts=arrange["was"])
+    try:
+        result = p.change(arrange)
+    except P.PresenterError as error:
+        check(False, f"Tracks can rearrange only the selected service item ({error})")
+        return
+    changed, untouched = result["service"]["items"]
+    check([s["section"] for s in changed["slides"]] == [0, 0] and "arrangement" not in changed
+          and untouched == second and result["live"]["slide"] is None and not result["live"]["showing"],
+          "removing Bridge repeats only the selected service item's verse and resets the old slide")
+    check(refused(lambda: p.change(stale)) and refused(lambda: p.change(dict(stale, rev=p.rev))),
+          "old jumps cannot display a removed lyric, even after polling the new revision")
+    reloaded = P.Presenter(path)
+    check(reloaded.songs[sid] == before and reloaded.state()["service"]["items"][0]["slides"] == changed["slides"],
+          "the service order persists without changing the source song or saved arrangements")
+
+    restored.change(dict(take, rev=restored.rev, take=restored.live["take"],
+                         parts=["Bridge", "Verse 1", "Bridge"]))
+    restored.import_plan({"title": "Next", "items": []})
+    check(not restored.state()["live"].get("tracks"), "replacing the service also releases Tracks ownership")
+
+
 def main():
     words()
     propresenter_files()
@@ -1803,6 +1896,7 @@ def main():
         planning_center(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         song_editing(tmp)
+        tracks_sections(tmp)
     with tempfile.TemporaryDirectory() as tmp:
         chordpro_tabs(tmp)
     with tempfile.TemporaryDirectory() as tmp:

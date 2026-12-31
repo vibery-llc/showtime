@@ -57,14 +57,20 @@
   function cueText(cue) { return cue ? '♪ ' + cue.channel + ':' + cue.note : ''; }
 
   // ---- drawing ----
+  var browsing = false;
   function show(s) {
     var first = !state;
     if (first) $('songLibrary').open = !s.service.items.length;
     state = s;
     $('mediaWarning').hidden = !(s.live.media || s.settings.theme.backgroundMedia);
-    if (chosen && !item(chosen)) chosen = null;
+    if (chosen && !item(chosen)) { chosen = null; browsing = false; }
+    if (s.live.itemId === chosen) browsing = false;
+    if (!browsing && s.live.tracks && s.live.showing && item(s.live.itemId) &&
+        !document.querySelector('dialog[open]') && !$('itemhead').contains(document.activeElement)) {
+      chosen = s.live.itemId;
+    }
     // On first load the service order wins over whatever is still on screen from before.
-    if (first && serviceNow && item(serviceNow)) chosen = serviceNow;
+    if (first && !s.live.tracks && serviceNow && item(serviceNow)) chosen = serviceNow;
     if (!chosen && s.live.itemId) chosen = s.live.itemId;
     if (!chosen && serviceNow && item(serviceNow)) chosen = serviceNow;   // the item the service order is on
     if (!chosen && s.service.items.length) chosen = s.service.items[0].id;
@@ -100,6 +106,7 @@
     pictures: 'M2 3h12v10H2zM2 11l4-4 3 3 2-2 3 3M11 5.5h.1',
     video: 'M2 4h8v8H2zM10 7l4-2v6l-4-2',
     countdown: 'M8 2a6 6 0 1 1 0 12 6 6 0 1 1 0-12M8 5v3l2 1',
+    rename: 'M3 10L11 2l3 3-8 8-4 1zM9 4l3 3',
     bible: 'M3 2.5h8a2 2 0 0 1 2 2v9H5a2 2 0 0 1-2-2zM3 11.5a2 2 0 0 1 2-2h8M8 4.5v4M6.5 6h3'
   };
   function serviceIcon(type) {
@@ -163,6 +170,7 @@
       li.dataset.id = it.id;
       var kind = it.type === 'pictures' ? 'slides' : it.type;
       var browse = button('', it.title + ' · ' + kind, function () {
+        browsing = it.id !== state.live.itemId;
         chosen = it.id;
         drawService(); drawItem();
       });
@@ -260,9 +268,10 @@
       return fields;
     }
     grid.replaceChildren();
+    drawSections(it);
     if (!it) return;
     if (it.type === 'song') {
-      var fields = options('Arrangement');
+      var fields = options('Edit section order & settings');
       drawSongHead(it, fields, typing);
       head.insertBefore(fields.querySelector('.editSong'), fields.parentElement);
     } else if (it.type === 'text' || it.type === 'pictures') {
@@ -365,6 +374,73 @@
     fitTimer = setTimeout(function () { ['grid', 'songpreview'].forEach(function (id) { if ($(id)) fitText($(id)); }); }, 150);
   });
 
+  function drawSections(it) {
+    var box = $('songSections'), previous = box.dataset.item === chosen;
+    var focus = box.contains(document.activeElement) && previous ? document.activeElement.id : '';
+    var scroll = previous ? box.scrollTop : 0;
+    box.replaceChildren();
+    box.dataset.item = chosen || '';
+    box.hidden = !it || !it.song || !it.slides.length;
+    if (box.hidden) return;
+    var active = state.live.itemId === it.id && state.live.showing && !state.live.black && it.slides[state.live.slide];
+    var order = sungOrder(it), locked = state.live.showing && item(state.live.itemId)?.songId === it.songId;
+    it.slides.forEach(function (slide, n) {
+      if (slide.piece !== 0) return;
+      var number = slide.part + 1, label = number + ' · ' + slide.label;
+      var row = document.createElement('div');
+      row.className = 'part';
+      row.style.setProperty('--part', slide.color);
+      var take = button('', 'Show section ' + label, function (event) {
+        if (event.detail) take.blur();
+        act({ command: 'take', itemId: it.id, slide: n }).catch(function () {});
+      });
+      take.className = 'partTake'; take.id = 'partTake' + number;
+      var index = document.createElement('b'); index.textContent = number;
+      take.append(index, document.createTextNode(slide.label));
+      take.setAttribute('aria-label', 'Show section ' + label);
+      if (active && active.part === slide.part) take.setAttribute('aria-current', 'true');
+      var rename = button('', locked ? 'Clear the song before renaming' : 'Rename this section wherever it appears',
+        function () { renameSection(it, slide, order); });
+      rename.className = 'partRename'; rename.id = 'partRename' + number;
+      rename.setAttribute('aria-label', 'Rename section ' + label);
+      rename.appendChild(serviceIcon('rename'));
+      rename.disabled = !!locked;
+      row.append(take, rename);
+      box.appendChild(row);
+    });
+    box.scrollTop = scroll;
+    if (focus && $(focus)) $(focus).focus({preventScroll:true});
+    var current = box.querySelector('[aria-current]');
+    if (current && !focus) {
+      var bounds = box.getBoundingClientRect(), rect = current.getBoundingClientRect();
+      if (rect.top < bounds.top) box.scrollTop += rect.top - bounds.top;
+      else if (rect.bottom > bounds.bottom) box.scrollTop += rect.bottom - bounds.bottom;
+    }
+  }
+
+  function renameSection(it, slide, order) {
+    var box = $('renameSection'), field = $('newSectionLabel'), form = $('renameForm');
+    var count = order.filter(function (section) { return section === slide.section; }).length;
+    $('renameHint').textContent = 'Changes the library song “' + it.title + '” and all its arrangements. ' +
+      (count === 1 ? 'This section appears once here.' : 'All ' + count + ' repeats here share the new name.');
+    field.value = slide.label;
+    $('renameError').textContent = '';
+    var submit = form.querySelector('.primary'), cancel = form.querySelector('[value=cancel]');
+    box.oncancel = function (e) { if (submit.disabled) e.preventDefault(); };
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = cancel.disabled = field.disabled = true;
+      act({ command: 'section.rename', itemId: it.id, songId: it.songId, section: slide.section,
+        was: slide.label, label: field.value.trim(), order: order })
+        .then(function () { box.close(); })
+        .catch(function (err) { $('renameError').textContent = err.message; })
+        .finally(function () { submit.disabled = cancel.disabled = field.disabled = false; });
+    };
+    box.showModal();
+    field.select();
+  }
+
   // A song's head: which arrangement this service sings, its sections as chips to drag into a new
   // order, and the song's own lines per slide and look. Arrangements and the song's own order are
   // kept with the song, so every later service can choose them.
@@ -443,7 +519,7 @@
       var section = song.sections[index];
       var chip = document.createElement('span'); chip.className = 'chip'; chip.draggable = true; chip.style.background = section.color;
       chip.dataset.place = place; chip.title = section.label + ': drag to move it';
-      chip.textContent = section.short;
+      chip.textContent = section.label;
       var out = document.createElement('button'); out.type = 'button'; out.textContent = '×'; out.setAttribute('aria-label', 'Take ' + section.label + ' out of the order at place ' + (place + 1));
       out.addEventListener('click', function () { var next = current.slice(); next.splice(place, 1); send(next); });
       chip.appendChild(out);
@@ -462,7 +538,7 @@
     });
     var adds = document.createElement('span'); adds.className = 'adds';
     song.sections.forEach(function (section, index) {
-      var add = button('+ ' + section.short, 'Add ' + section.label + ' at the end', function () { send(current.concat([index])); });
+      var add = button('+ ' + section.label, 'Add ' + section.label + ' at the end', function () { send(current.concat([index])); });
       add.className = 'add';
       adds.appendChild(add);
     });
@@ -470,7 +546,9 @@
     orderBox.placeholder = 'or type an order: V1 C V2 C'; orderBox.setAttribute('aria-label', 'Order for this service');
     orderBox.addEventListener('change', function () { act({ command: 'service.update', id: it.id, order: orderBox.value }).catch(function () {}); });
     var row = document.createElement('div'); row.className = 'chiprow';
-    row.append(chips, adds, orderBox);
+    var guide = document.createElement('div'); guide.className = 'hint';
+    guide.textContent = 'Drag to reorder for this service. × removes one occurrence. + adds a section at the end.';
+    row.append(guide, chips, adds, orderBox);
     head.appendChild(row);
     if (typing && typing.id === 'orderinput') { orderBox.value = typing.value; orderBox.focus(); orderBox.setSelectionRange(typing.start, typing.end); }
   }
@@ -478,6 +556,7 @@
   // Navigation only. Never take a slide or fire its cues.
   $('locate').addEventListener('click', function () {
     if (main.classList.contains('enlarged')) enlarge(false);
+    browsing = false;
     chosen = state.live.itemId;
     drawService(); drawItem();
     var tile = $('grid').querySelector('.onair');
