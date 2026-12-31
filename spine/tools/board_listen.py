@@ -19,6 +19,15 @@ CQ = {"channels": 24, "rate": 48000,
       "buses": {"click": [6], "track1": [7, 8], "track2": [15, 16], "stream": [23, 24]}}
 
 
+def unique_patch_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate patch key: {key}")
+        result[key] = value
+    return result
+
+
 def validate(patch):
     if not isinstance(patch, dict) or set(patch) != {"channels", "rate", "buses"}:
         raise ValueError("Patch must specify channels, rate and buses")
@@ -194,7 +203,7 @@ def main():
     try:
         if args.board == "avantis" and not args.patch:
             raise ValueError("Avantis requires a verified Dante --patch")
-        patch = json.loads(args.patch.read_text()) if args.patch else CQ
+        patch = json.loads(args.patch.read_text(), object_pairs_hook=unique_patch_keys) if args.patch else CQ
         validate(patch)
         if args.click_only and not {"click", "stream"} <= patch["buses"].keys():
             raise ValueError("Click-only check requires click and stream buses")

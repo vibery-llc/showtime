@@ -90,6 +90,18 @@ class Listening(unittest.TestCase):
         fixture(self.wav, 4, {})
         self.assertIn("No signal", self.read(*args, error=True)["error"])
 
+    def test_duplicate_patch_keys_cannot_pass_click_only(self):
+        fixture(self.wav, 4, {3: 1000})
+        for key, patch in (
+            ("stream", '{"channels":4,"rate":48000,"buses":{"click":[3],"stream":[1,2],"stream":[2,4]}}'),
+            ("channels", '{"channels":8,"channels":4,"rate":48000,"buses":{"click":[3],"stream":[2,4]}}'),
+        ):
+            with self.subTest(key=key):
+                self.patch.write_text(patch)
+                result = self.read("--board", "avantis", "--patch", str(self.patch),
+                                   "--click-only", error=True)
+                self.assertIn(f"Duplicate patch key: {key}", result["error"])
+
     def test_music_cannot_be_a_click_only_pass(self):
         fixture(self.wav, 4, {1: 200, 3: 1000})
         error = self.read("--board", "avantis", "--patch", str(self.patch), "--click-only", error=True)
