@@ -1621,6 +1621,38 @@ def song_editing(tmp):
           "looks and a song's settings are kept on disk")
 
 
+def late_ports():
+    """A MIDI port another app makes after the spine opened CoreMIDI (SHOWTIME Tracks started later) is listed."""
+    import platform
+    import subprocess
+    import uuid
+    import midi
+    if platform.system() != "Darwin":
+        print("skip  late MIDI ports (no CoreMIDI here)")
+        return
+    seen = midi.open_midi()
+    if seen is None:
+        print("skip  late MIDI ports (CoreMIDI did not open)")
+        return
+    name = "Late port " + uuid.uuid4().hex[:6]
+    maker = subprocess.Popen([sys.executable, "-c", (
+        "import ctypes, sys, time\n"
+        "sys.path.insert(0, %r)\n"
+        "import midi\n"
+        "m = midi.CoreMidi('late port maker')\n"
+        "m.cm.MIDISourceCreate.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]\n"
+        "s = ctypes.c_uint32()\n"
+        "m.cm.MIDISourceCreate(m.client, m._cf(%r), ctypes.byref(s))\n"
+        "time.sleep(8)\n") % (str(Path(__file__).resolve().parent), name)])
+    try:
+        until = time.time() + 6
+        while name not in seen.inputs() and time.time() < until:
+            time.sleep(0.1)
+        check(name in seen.inputs(), "a MIDI source another app makes after CoreMIDI opened is listed as an input")
+    finally:
+        maker.kill()
+
+
 def chordpro_tabs(tmp):
     """ChordPro tab blocks ({start_of_tab}/{sot} up to {end_of_tab}/{eot}) never reach the words on
     the screens or the Looks rehearsal page, a broken block is refused at import without touching
@@ -1886,6 +1918,7 @@ def tracks_sections(tmp):
 
 def main():
     words()
+    late_ports()
     propresenter_files()
     with tempfile.TemporaryDirectory() as tmp:
         service(tmp)

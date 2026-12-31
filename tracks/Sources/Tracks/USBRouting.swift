@@ -11,14 +11,19 @@ struct USBRoute {
     let device: USBDevice
     let outputs: [Int] // one-based, zero is deliberately unassigned
 
+    var rehearsal = false
+
     func validate(_ roles: [Role]) throws {
         guard device.supported else { throw USBError("Unsupported USB stream.") }
         guard roles.count == outputs.count, roles.contains(.music), roles.contains(.cue) else {
             throw USBError("Assign at least one Music and one Cue stem.")
         }
+        if device.isCQ && !rehearsal && zip(roles, outputs).contains(where: { $0 == .cue && ($1 == 15 || $1 == 16) }) {
+            throw USBError("Cue on Track2. Apply the CQ rehearsal patch or remap the cue.")
+        }
         var music = Set<Int>(), cues = Set<Int>()
         for (role, first) in zip(roles, outputs) {
-            guard device.options(role).contains(first) else {
+            guard device.options(role, rehearsal: rehearsal).contains(first) else {
                 throw USBError("Choose an available output for every stem.")
             }
             if role == .music { music.formUnion([first, first + 1]) }
@@ -37,6 +42,18 @@ final class USBSession {
     var fault: Bool { tr_fault(handle) }
     var finished: Bool { tr_finished(handle) }
     var seconds: Double { Double(tr_position(handle)) / device.rate }
+
+    var cursor: (seconds: Double, jumps: UInt32) {
+        let value = tr_cursor(handle)
+        return (Double(UInt32(truncatingIfNeeded: value)) / device.rate, UInt32(value >> 32))
+    }
+
+    func schedule(_ jump: (boundary: Double, target: Double)?, loop: Bool) {
+        guard let jump else { tr_jump(handle, 0, 0, false); return }
+        let boundary = UInt32((jump.boundary * device.rate).rounded())
+        let target = UInt32((jump.target * device.rate).rounded())
+        tr_jump(handle, boundary, target, loop)
+    }
 
     init(route: USBRoute, stems: [Stem]) throws {
         try route.validate(stems.map(\.role))
@@ -82,7 +99,9 @@ final class USBSession {
             }
             let channel = UInt32(route.outputs[i] - 1)
             let cue = stem.role == .cue
-            guard tr_add(session, UInt32(i), stereo, UInt32(n), channel, cue ? channel : channel+1, cue)
+            let dualMono = cue && route.rehearsal && channel == 18
+            let right = cue && !dualMono ? channel : channel + 1
+            guard tr_add(session, UInt32(i), stereo, UInt32(n), channel, right, cue)
             else { throw USBError("USB route rejected.") }
         }
         mix(stems)

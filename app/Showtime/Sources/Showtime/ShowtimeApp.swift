@@ -1,3 +1,4 @@
+import Tracks
 import AppKit
 import ShowtimeListen
 import SwiftUI
@@ -34,6 +35,10 @@ struct ShowtimeApp: App {
             .toolbar { PresenterToolbar(screens: screens) }
         }
         .defaultSize(width: 1440, height: 900)
+        Window("Tracks", id: "tracks") {
+            TracksWorkspace()
+        }
+        .defaultSize(width: 1200, height: 840)
         Window("Mix Check", id: "mix-check") { MixCheck() }
             .defaultSize(width: 740, height: 590)
         Settings { MacSettings(spine: spine, screens: screens) }
@@ -48,6 +53,7 @@ struct ShowtimeApp: App {
             if let problem = screens.problem { Text("⚠ \(problem)") }
             Divider()
             OpenPresenterButton()
+            OpenTracksButton()
             OpenMixCheck()
             Button("Open Service Panel") { NSApp.activate(ignoringOtherApps: true); NSApp.windows.first { $0.title == "SHOWTIME" }?.makeKeyAndOrderFront(nil) }
             Button("Open Stage app in browser") { if let u = spine.url(page: "stage.html") { NSWorkspace.shared.open(u) } }
@@ -220,6 +226,13 @@ final class Spine: ObservableObject {
     }
 }
 
+struct OpenTracksButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Open Tracks") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "tracks") }
+    }
+}
+
 struct OpenPresenterButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
@@ -230,12 +243,14 @@ struct OpenPresenterButton: View {
 /// The presenter's operator page in a window of its own. Its keys (Space, the arrows, F1 to F3,
 /// a clicker) work while the window is in front.
 struct PresenterWeb: NSViewRepresentable {
+    @Environment(\.openWindow) private var openWindow
     let url: URL
 
     func makeNSView(context: Context) -> OutputWeb {
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = []
         let web = OutputWeb(frame: .zero, configuration: config)
+        web.openTracks = { openWindow(id: "tracks") }
         web.address = url
         web.navigationDelegate = web
         web.uiDelegate = web   // file chooser for Import and the add buttons
@@ -276,6 +291,7 @@ struct PanelView: View {
 
 /// The panel page in a WKWebView, with a message handler named "showtime" for listening.
 struct PanelWeb: NSViewRepresentable {
+    @Environment(\.openWindow) private var openWindow
     let url: URL
     let reloads: Int
 
@@ -283,6 +299,7 @@ struct PanelWeb: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let web = Self.makeStationView(bridge: context.coordinator)
+        (web as? OutputWeb)?.openTracks = { openWindow(id: "tracks") }
         web.load(URLRequest(url: url))
         context.coordinator.loaded = (url, reloads)
         return web
@@ -335,6 +352,11 @@ struct PanelWeb: NSViewRepresentable {
         // A window that stays blank is loaded again: after a failed load, a page that is neither the
         // panel nor another station (the top bar links to them), or a web process that quit. Seen once
         // on the first launch on Charlie's Mac.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler((webView as? OutputWeb)?.routeToTracks(action) == true ? .cancel : .allow)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.evaluateJavaScript(PageLoad.probe) { [weak self] result, _ in
                 Task { @MainActor in

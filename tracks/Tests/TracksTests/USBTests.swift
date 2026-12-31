@@ -176,4 +176,130 @@ extension USBTests {
         XCTAssertFalse(player.armed)
         XCTAssertNil(player.device)
     }
+
+    @MainActor
+    func testOneArmLastsAcrossSongsAndStopsUntilTheDeviceGoes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+        func song() throws {
+            try player.load(Demo.write(to: dir, rate: 48000))
+            for i in 0..<3 { player.assign(.music, to: i) }
+            player.selectUSB(fixture)
+            for (i, c) in [5, 5, 7, 11].enumerated() { player.mapUSB(c, to: i) }
+        }
+        func waitArmed() async throws {
+            for _ in 0..<250 where !player.armed { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+        try song()
+        try player.goLive()
+        try await waitArmed()
+        XCTAssertTrue(player.armed)
+        player.stop()
+        XCTAssertFalse(player.armed)
+        try await waitArmed()
+        XCTAssertTrue(player.armed, "Stop re-arms by itself after one Arm")
+        try song()                       // the next song: new stems, same device
+        try await waitArmed()
+        XCTAssertTrue(player.armed, "A new song re-arms by itself")
+        XCTAssertTrue(player.stayArmed)
+        player.refreshUSB([])            // the device goes away
+        XCTAssertFalse(player.stayArmed)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(player.armed)
+        player.selectUSB(fixture)
+        for (i, c) in [5, 5, 7, 11].enumerated() { player.mapUSB(c, to: i) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(player.armed, "After a device change the operator arms again")
+    }
+}
+
+extension USBTests {
+    @MainActor
+    func testQueuedPlayDoesNotSurviveStopRemapOrSongChange() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+        defer { player.endLive() }
+        let files = try Demo.write(to: dir, rate: 48000)
+        try player.load(files)
+        for i in 0..<3 { player.assign(.music, to: i) }
+        player.selectUSB(fixture)
+        for (i,c) in [5,5,7,11].enumerated() { player.mapUSB(c,to:i) }
+        // Stay on the main actor so no preload can finish before each cancellation.
+        try player.goLive()
+        try player.play()
+        XCTAssertTrue(player.playWhenReady)
+        player.stop()
+        XCTAssertFalse(player.playWhenReady, "Stop cancels queued playback")
+        try player.play()
+        player.mapUSB(13, to:3)
+        XCTAssertFalse(player.playWhenReady, "Remapping cancels queued playback")
+        try player.play()
+        try player.load(files)
+        XCTAssertFalse(player.playWhenReady, "Changing songs cancels queued playback")
+    }
+
+    @MainActor
+    func testDeviceConfirmationCannotTransferToAnotherInterface() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = device()
+        let replacement = device(uid: "different-interface")
+        let files = try Demo.write(to: dir, rate: 48000)
+        for changeSong in [false, true] {
+            let player = Player(benchEnabled: true, inspectDevice: { _ in fixture })
+            defer { player.endLive() }
+            try player.load(files)
+            for i in 0..<3 { player.assign(.music, to: i) }
+            player.selectUSB(fixture)
+            for (i,c) in [5,5,7,11].enumerated() { player.mapUSB(c,to:i) }
+            try player.goLive()
+            XCTAssertTrue(player.stayArmed)
+            if changeSong { try player.load(files) }
+            player.selectUSB(replacement)
+            XCTAssertFalse(player.stayArmed, "Different UID requires confirmation even when selected from a song")
+            player.selectUSB(fixture)
+            XCTAssertFalse(player.stayArmed, "Returning after an interface change requires fresh confirmation")
+        }
+    }
+}
+
+extension USBTests {
+    @MainActor
+    func testCQRehearsalThroughPlayer() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var urls = try Demo.write(to: dir, rate: 48000)
+        let guide = dir.appendingPathComponent("91 Guide.wav")
+        try FileManager.default.copyItem(at: urls[3], to: guide)
+        urls.append(guide)
+        let player = Player(offlineOnly: true)
+        try player.load(urls)
+        for i in 0..<3 { player.assign(.music, to: i) }
+        player.setMode(.usb)
+        player.selectUSB(device())
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [7,7,7,6,19])
+        player.mapUSB(15, to: 1)
+        XCTAssertNil(player.usbProblem)
+        let peaks = try await player.previewUSB()
+        XCTAssertEqual(peaks.indices.filter { peaks[$0] > 0 }.map { $0 + 1 }, [6,7,8,15,16,19,20])
+        player.toggleSolo(4)
+        let isolated = try await player.previewUSB()
+        XCTAssertEqual(isolated.indices.filter { isolated[$0] > 0 }, [18,19])
+        XCTAssertEqual(isolated[18], isolated[19])
+        player.mapUSB(19, to: 0)
+        XCTAssertNotNil(player.usbProblem)
+        player.selectUSB(device("Other"))
+        player.applyCQPatch()
+        XCTAssertEqual(player.outputs, [0,0,0,0,0])
+        XCTAssertFalse(player.armed)
+    }
 }

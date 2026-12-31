@@ -1,3 +1,4 @@
+import Tracks
 import Combine
 import SwiftUI
 
@@ -25,6 +26,8 @@ enum ShowtimeEntry {
             LightingMenu.main()
         } else if CommandLine.arguments.contains("--mix-check") {
             MixCheckApp.main()
+        } else if CommandLine.arguments.contains("--tracks-only") {
+            TracksOnlyApp.main()
         } else {
             ShowtimeApp.main()
         }
@@ -55,5 +58,13 @@ private struct LightingMenu: App {
                     line = MIDIGuard.line(at: MIDIGuard.folder, now: Date()) ?? MIDIGuard.unavailable
                 }
         }
+    }
+}
+
+private struct TracksOnlyApp: App {
+    var body: some Scene {
+        Window("SHOWTIME Tracks", id: "tracks") {
+            TracksWorkspace()
+        }.defaultSize(width: 1200, height: 840)
     }
 }

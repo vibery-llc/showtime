@@ -177,6 +177,23 @@ final class Screens: ObservableObject {
 final class OutputWeb: WKWebView, WKNavigationDelegate, WKUIDelegate {
     var address: URL!
 
+    var openTracks: (() -> Void)?
+
+    func routeToTracks(_ action: WKNavigationAction) -> Bool {
+        guard let openTracks, action.navigationType == .linkActivated,
+              action.sourceFrame.isMainFrame, action.targetFrame?.isMainFrame == true,
+              let target = action.request.url, target.host == "127.0.0.1",
+              target.port == url?.port, target.scheme == "http",
+              target.path == "/obs/pages/tracks.html" else { return false }
+        openTracks()
+        return true
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(routeToTracks(action) ? .cancel : .allow)
+    }
+
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         // The page puts the input's accept list (".pro,.probundle") in window.showtimeAccept before

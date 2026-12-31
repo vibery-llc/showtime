@@ -30,8 +30,9 @@ struct TRSession {
     Meters meters;
     uint32_t device, stream, channels, count, length, loaded;
     double rate;
-    _Atomic uint32_t position;
-    _Atomic uint64_t lastNS;
+    _Atomic uint64_t cursor;
+    uint32_t rendered;
+    _Atomic uint64_t lastNS, jump;
     _Atomic bool fault, enabled, stopping;
     AudioDeviceIOProcID proc;
     uintptr_t token;
@@ -56,7 +57,8 @@ TRSession *tr_create(uint32_t device, uint32_t stream, uint32_t channels, double
 bool tr_add(TRSession *s, uint32_t index, const float *stereo, uint32_t frames, uint32_t left, uint32_t right, bool cue) {
     if (!s || s->fault) return false;
     if (index >= s->count || !stereo || !frames || s->token ||
-        left >= s->channels || right >= s->channels || cue != (left == right)) goto fail;
+        left >= s->channels || right >= s->channels || (!cue && left == right) ||
+        (cue && left != right && !(s->channels == 24 && left == 18 && right == 19))) goto fail;
     for (uint32_t i = 0; i < s->count; i++) {
         Stem *other = &s->stems[i];
         if (!other->samples || cue == other->cue) continue;
@@ -91,18 +93,20 @@ void tr_gain(TRSession *s, uint32_t index, float value) {
     s->stems[index].gain = value;
 }
 
-uint32_t tr_position(TRSession *s) { return s ? s->position : 0; }
-bool tr_fault(TRSession *s) { return !s || s->fault; }
-bool tr_finished(TRSession *s) { return s && s->position >= s->length; }
+void tr_jump(TRSession *s, uint32_t boundary, uint32_t destination, bool loop) {
+    if (!s) return;
+    // USB snapshots are capped at 2^24 frames. Bit 31 marks a persistent loop.
+    s->jump = boundary && boundary <= s->length && destination < s->length &&
+              destination < (1U << 31) && (!loop || destination < boundary)
+        ? ((uint64_t)boundary << 32) | ((uint64_t)loop << 31) | destination : 0;
+}
 
-bool tr_render(TRSession *s, uint32_t device, uint32_t channels, float *out, uint32_t frames) {
-    size_t samples = (size_t)channels * frames;
-    if (out) memset(out, 0, samples * sizeof(float));
-    if (!s) return false;
-    if (!out || !frames || s->fault || device != s->device || channels != s->channels ||
-        s->loaded != s->count) goto fail;
-    uint32_t pos = s->position;
-    uint32_t n = frames < s->length - pos ? frames : s->length - pos;
+uint64_t tr_cursor(TRSession *s) { return s ? s->cursor : 0; }
+uint32_t tr_position(TRSession *s) { return (uint32_t)tr_cursor(s); }
+bool tr_fault(TRSession *s) { return !s || s->fault; }
+bool tr_finished(TRSession *s) { return s && tr_position(s) >= s->length; }
+
+static void mixSpan(TRSession *s, float *out, uint32_t pos, uint32_t n) {
     for (uint32_t i = 0; i < s->count; i++) {
         const Stem *stem = &s->stems[i];
         float gain = stem->gain;
@@ -110,12 +114,44 @@ bool tr_render(TRSession *s, uint32_t device, uint32_t channels, float *out, uin
         uint32_t limit = n < stem->frames - pos ? n : stem->frames - pos;
         const float *src = stem->samples + 2 * (size_t)pos;
         for (uint32_t j = 0; j < limit; j++, src += 2) {
-            float *dst = out + (size_t)j * channels;
+            float *dst = out + (size_t)j * s->channels;
             if (stem->cue) {
-                dst[stem->left] += (src[0] + src[1]) * 0.5f * gain;
+                float mono = (src[0] + src[1]) * 0.5f * gain;
+                dst[stem->left] += mono;
+                if (stem->right != stem->left) dst[stem->right] += mono;
             } else {
                 dst[stem->left] += src[0] * gain;
                 dst[stem->right] += src[1] * gain;
+            }
+        }
+    }
+}
+
+bool tr_render(TRSession *s, uint32_t device, uint32_t channels, float *out, uint32_t frames) {
+    size_t samples = (size_t)channels * frames;
+    if (out) memset(out, 0, samples * sizeof(float));
+    if (!s) return false;
+    if (!out || !frames || s->fault || device != s->device || channels != s->channels ||
+        s->loaded != s->count) goto fail;
+    // Consume an immutable cue for each span. No allocation, locks, or control-thread
+    // callbacks. A one-shot may only clear itself, never a newly queued command.
+    uint64_t cursor = s->cursor;
+    uint32_t pos = (uint32_t)cursor, jumps = cursor >> 32, rendered = 0;
+    while (rendered < frames && pos < s->length) {
+        uint64_t cue = s->jump;
+        uint32_t boundary = cue >> 32;
+        bool pending = boundary > pos;
+        uint32_t n = (pending ? boundary : s->length) - pos;
+        if (n > frames - rendered) n = frames - rendered;
+        mixSpan(s, out + (size_t)rendered * channels, pos, n);
+        pos += n;
+        rendered += n;
+        if (pending && pos == boundary) {
+            bool loop = cue & (1ULL << 31);
+            uint32_t target = cue & 0x7fffffff;
+            if (loop ? s->jump == cue : atomic_compare_exchange_strong(&s->jump, &cue, 0)) {
+                pos = target;
+                jumps++;
             }
         }
     }
@@ -126,7 +162,8 @@ bool tr_render(TRSession *s, uint32_t device, uint32_t channels, float *out, uin
         out[i] = fmaxf(-ceiling, fminf(ceiling, out[i]));
     }
     if (s->fault) goto fail;
-    s->position = pos + n;
+    s->cursor = ((uint64_t)jumps << 32) | pos;
+    s->rendered = rendered;
     return true;
 fail:
     s->fault = true;
@@ -201,7 +238,7 @@ static OSStatus changed(AudioObjectID id, UInt32 count, const AudioObjectPropert
 
 static void processOutput(TRSession *s, AudioDeviceID device, AudioBufferList *output,
                           uint32_t blockFrames, bool enabled, uint64_t nowNS) {
-    uint32_t before = s ? s->position : 0;
+    if (s) s->rendered = 0;
     AudioBuffer *b = output && output->mNumberBuffers == 1 ? output->mBuffers : NULL;
     if (s && device == s->device && b && b->mData && b->mNumberChannels == s->channels && b->mDataByteSize ==
         (size_t)blockFrames * s->channels * sizeof(float)) {
@@ -221,7 +258,7 @@ static void processOutput(TRSession *s, AudioDeviceID device, AudioBufferList *o
         } else {
             memset(b->mData, 0, b->mDataByteSize);
         }
-        publish(s, device, output, b->mData, blockFrames, s->position - before);
+        publish(s, device, output, b->mData, blockFrames, s->rendered);
     } else {
         if (s) {
             recordFault(s, device != s->device ? TRFaultDevice : TRFaultLayout);
@@ -337,7 +374,7 @@ void tr_end(TRSession *s) {
 bool tr_start(TRSession *s, uint32_t startFrame, const char *uid) {
     if (!s || !uid || !*uid || s->fault || s->token || startFrame >= s->length || s->loaded != s->count) return false;
     s->token = ++generation;
-    s->position = startFrame;
+    s->cursor = startFrame;
     TRSession *expected = NULL;
     if (!atomic_compare_exchange_strong(&active, &expected, s)) goto fail;
     for (unsigned i = 0; i < sizeof watches / sizeof watches[0]; i++) {

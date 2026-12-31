@@ -39,3 +39,8 @@ TRLevel tr_level(const TRDiagnostics *, uint32_t index);
 // Offline fixture for the same buffer handler. Rejects sessions used by HAL.
 void tr_test_buffer(TRSession *, uint32_t device, uint32_t channels, float *out,
                     uint32_t frames, bool enabled, uint64_t nowNS);
+
+// Set a frame-exact jump at a section boundary. Boundary zero cancels.
+void tr_jump(TRSession *, uint32_t boundary, uint32_t destination, bool loop);
+// One atomic read: jump count in high 32 bits, current frame in low 32 bits.
+uint64_t tr_cursor(TRSession *);
