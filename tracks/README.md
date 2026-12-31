@@ -8,6 +8,13 @@ Open **Tracks** from the station bar and select a song from Presenter. With no s
 
 The player starts silent. Check the browser’s output device before enabling **Monitor**. Review the music lanes and use **Add to mix** for unassigned music. Recognized cue names and files marked `cue` stay out of the browser mix. Explicitly label cues in the manifest, as filenames alone can be ambiguous. **Stop** turns monitoring off. Files stay in this tab and must be selected again after leaving. The browser uses a 24 kHz rehearsal copy and does not send MIDI, advance Presenter or route USB channels.
 
+### Mark sections against the waveform
+
+1. Pause the song and click a waveform or move the position slider to a section boundary. Choose **Split here**, enter a name and fine-tune the start in seconds.
+2. Choose a section in the menu and use **Edit section** to rename or move it. **Merge left** removes its start marker. The first section always starts at zero. Slide cues keep their original timestamps, so check lyric timing after moving boundaries.
+3. Use **Download song.json** before replacing stems or leaving the tab. If downloads are unavailable, expand **Copy song.json manually** and save the text as plain UTF-8. Keep a backup of the existing file.
+4. Put the saved file beside the aligned WAVs as `song.json`. Reopen the song to verify its sections, key, cue roles and output assignments before rehearsal.
+
 ## Silent onsite check
 
 Use the build in this checkout. An older installed copy may play click through the main mix. From the Showtime repository root on a Mac with macOS 14+ and full Xcode, run
