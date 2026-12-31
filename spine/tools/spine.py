@@ -84,6 +84,8 @@ remote.FILES["/obs/pages/status.html"] = ("obs/pages/status.html", "text/html; c
 remote.FILES["/obs/pages/status-rows.js"] = ("obs/pages/status-rows.js", "text/javascript; charset=utf-8")
 remote.FILES["/obs/pages/status.css"] = ("obs/pages/status.css", "text/css; charset=utf-8")
 remote.FILES["/obs/pages/tracks.html"] = ("obs/pages/tracks.html", "text/html; charset=utf-8")
+remote.FILES["/obs/pages/tracks.css"] = ("obs/pages/tracks.css", "text/css; charset=utf-8")
+remote.FILES["/obs/pages/tracks.js"] = ("obs/pages/tracks.js", "text/javascript; charset=utf-8")
 # The presenter (tools/presenter.py): the operator's page, and the page each screen shows.
 remote.FILES["/obs/pages/presenter.html"] = ("obs/pages/presenter.html", "text/html; charset=utf-8")
 remote.FILES["/obs/pages/presenter.js"] = ("obs/pages/presenter.js", "text/javascript; charset=utf-8")

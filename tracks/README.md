@@ -2,6 +2,12 @@
 
 See [Supervised USB bench check](USB-BENCH.md) for explicit hardware routing, the offline simulator and the CQ-18T return table.
 
+## Rehearse in the browser
+
+Open **Tracks** from the station bar and select a song from Presenter. With no set, use Local rehearsal. Choose **Load stems** and select all aligned WAVs for that song together. Include the optional `song.json` for section times, key, tempo and role assignments. Use the section menu or click a section to seek immediately. **Loop** repeats the selected section. Timing follows the file, so a song without markers loops as one section.
+
+The player starts silent. Check the browser’s output device before enabling **Monitor**. Review the music lanes and use **Add to mix** for unassigned music. Recognized cue names and files marked `cue` stay out of the browser mix. Explicitly label cues in the manifest, as filenames alone can be ambiguous. **Stop** turns monitoring off. Files stay in this tab and must be selected again after leaving. The browser uses a 24 kHz rehearsal copy and does not send MIDI, advance Presenter or route USB channels.
+
 ## Silent onsite check
 
 Use the build in this checkout. An older installed copy may play click through the main mix. From the Showtime repository root on a Mac with macOS 14+ and full Xcode, run
