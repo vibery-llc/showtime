@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 // Four seconds of silent PCM. Browser tests never send sound to a device.
@@ -180,4 +181,142 @@ test("a cached navigation cannot restore the prior user's files", async ({ page 
   await expect(page.locator("#lanes canvas")).toHaveCount(0, { timeout: 1500 });
   await expect(page.locator("#play")).toBeDisabled();
   await expect(page.locator("#setlist")).not.toContainText("1 stems");
+});
+
+test("edits timed sections locally, switches songs and reopens a native song manifest", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const original = {
+    ...JSON.parse(manifest.buffer.toString()), bpm: 120, notes: "Keep this",
+    usb: { CQ18T: { "Other.wav": 13 } },
+  };
+  const stems = [wav("Bass.wav"), wav("Other.wav")];
+  await page.locator("#files").setInputFiles([...stems, { ...manifest, buffer: Buffer.from(JSON.stringify(original)) }]);
+  await expect(page.locator("#sections button")).toHaveCount(2);
+  await page.locator("#seek").press("Home");
+  await page.locator("#seek").evaluate((s: HTMLInputElement) => {
+    s.value = "2.5";
+    s.dispatchEvent(new Event("input"));
+  });
+  await expect(page.locator("#elapsed")).toHaveText("0:02");
+  await expect(page.getByRole("button", { name: "Split here" })).toBeEnabled({ timeout: 1200 });
+  await page.locator("#split").click();
+  await expect(page.locator("#sectionTime")).toHaveValue("2.5");
+  await page.locator("#sectionName").fill("Bridge");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#sections button")).toHaveCount(3);
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("Last chorus");
+  await page.locator("#sectionTime").fill("1");
+  await page.locator("#applySection").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.locator("#sectionTime").fill("2.75");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#current")).toContainText("Last chorus");
+  await page.locator("#setlist button").last().click();
+  await page.locator("#setlist button").first().click();
+  await expect(page.locator("#sections button").last()).toHaveText("Last chorus");
+  const downloaded = page.waitForEvent("download");
+  await page.locator("#exportSong").click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe("song.json");
+  const output = await readFile(await file.path());
+  expect(JSON.parse(output.toString())).toMatchObject({
+    ...original, markers: [...original.markers, { at: 2.75, label: "Last chorus" }],
+  });
+  await page.locator("#sections button").last().click();
+  await page.locator("#editSection").click();
+  await page.locator("#removeSection").click();
+  await expect(page.locator("#sections button")).toHaveCount(2);
+  await page.locator("#files").setInputFiles([...stems, { ...manifest, buffer: output }]);
+  await expect(page.locator("#sections button")).toHaveCount(3);
+  await expect(page.locator("#lanes button:disabled")).toHaveCount(1);
+});
+
+test("section controls guard song edges and active playback", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav")]);
+  await expect(page.locator("#sections button")).toHaveText("Full song");
+  await expect(page.locator("#split")).toBeDisabled({ timeout: 1200 });
+  await page.locator("#editSection").click();
+  await expect(page.locator("#sectionTime")).toBeDisabled();
+  await expect(page.locator("#removeSection")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.locator("#play").click();
+  await expect(page.locator("#editSection")).toBeDisabled();
+  await page.locator("#play").click();
+  await expect(page.locator("#editSection")).toBeEnabled();
+  await page.locator("#seek").press("End");
+  await expect(page.locator("#split")).toBeDisabled();
+});
+
+test("retrying a split after an oversized export inserts only one marker", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav")]);
+  await expect(page.locator("#sections button")).toHaveText("Full song");
+  await page.locator("#seek").press("ArrowRight");
+  await page.locator("#split").click();
+  await page.locator("#sectionName").evaluate((field: HTMLInputElement) => field.value = "x".repeat(1024 * 1024));
+  await page.locator("#applySection").click();
+  await expect(page.locator("#editError")).toContainText("1 MB");
+  await page.locator("#sectionName").fill("Break");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#sections button")).toHaveCount(2, { timeout: 1200 });
+});
+
+test("a browser audition lock never rewrites an assigned Mac stem role", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const stems = { "Rescue_Bass.wav": "music", "Guide.wav": "cue" };
+  const usb = { CQ18T: { "Rescue_Bass.wav": 13, "Guide.wav": 16 } };
+  await page.locator("#files").setInputFiles([
+    wav("Rescue_Bass.wav"), wav("Guide.wav"),
+    { ...manifest, buffer: Buffer.from(JSON.stringify({ stems, usb })) },
+  ]);
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("First verse");
+  await page.locator("#applySection").click();
+  expect(JSON.parse(await page.locator("#songText").inputValue())).toMatchObject({ stems, usb });
+});
+
+test("after natural playback ends the last section is editable", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav", 1)]);
+  await page.locator("#play").click();
+  await expect(page.locator("#elapsed")).toHaveText("0:01");
+  await expect(page.locator("#editSection")).toBeEnabled({ timeout: 1000 });
+});
+
+test("a Presenter key change detaches playback but retains applied edits for export", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Bass.wav")]);
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("New intro");
+  await page.locator("#applySection").click();
+  await expect(page.locator("#sections")).toContainText("New intro");
+  await page.route("**/api/presenter", r => r.fulfill({ json: { service: { items: [{ ...items[0], key: "A" }] } } }));
+  await expect(page.locator("#deck")).toBeHidden();
+  await expect(page.locator("#play")).toBeDisabled();
+  const drafts = await page.locator("textarea").evaluateAll(nodes => nodes.map(t => t.value));
+  expect(drafts.some(text => text.includes("New intro") && JSON.parse(text).key === "G")).toBe(true);
+});
+
+test("editing never assigns a role to an unassigned stem", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  await page.locator("#files").setInputFiles([wav("Rescue_Bass.wav")]);
+  await expect(page.locator("#lanes button")).toBeDisabled();
+  await page.locator("#editSection").click();
+  await page.locator("#sectionName").fill("Opening");
+  await page.locator("#applySection").click();
+  expect(JSON.parse(await page.locator("#songText").inputValue())).not.toHaveProperty("stems");
+});
+
+test("an imported compact file still fits the importer after export", async ({ page }) => {
+  await expect(page.locator("#setlist")).toContainText("Open Sky");
+  const markers = Array.from({ length: 18000 }, (_, slide) => ({ slide, label: "Line", at: 0 }));
+  await page.locator("#files").setInputFiles([
+    wav("Keys.wav"), { ...manifest, buffer: Buffer.from(JSON.stringify({ markers })) },
+  ]);
+  await expect(page.locator("#editSection")).toBeVisible();
+  const text = await page.locator("#songText").inputValue();
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024 * 1024);
+  expect(JSON.parse(text).markers.filter(m => m.slide != null)).toHaveLength(markers.length);
 });

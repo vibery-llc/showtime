@@ -77,3 +77,26 @@ dd { margin: 0 0 8px }
 
 #jump { min-height: 36px; max-width: 55%; color: var(--text); background: var(--surface); border: 1px solid var(--line); padding: 0 8px; border-radius: 6px; font: 14px system-ui }
 #current { min-width: 0; overflow-wrap: anywhere }
+
+.edit-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px }
+.edit-tools button { font-size: 14px; padding: 0 10px; min-height: 39px }
+#exportSong { margin-left: auto; color: var(--blue) }
+#sectionDialog { background: var(--surface); color: var(--text); padding: 22px; border: 1px solid #48617f; border-radius: 12px; width: min(480px, 94vw) }
+#sectionDialog::backdrop { background: #050b14b8 }
+#sectionDialog .edit-tools { border-top: 1px solid var(--line); padding-top: 16px; margin: 18px 0 0 }
+.edit-fields { display: grid; grid-template-columns: minmax(0, 1fr) 138px; gap: 12px }
+.edit-fields label { font-size: 14px; font-weight: 600 }
+.edit-fields input { display: block; width: 100%; margin-top: 6px; padding: 10px; font: 16px system-ui; color: var(--text); background: #0f1620; border: 1px solid #48617f; border-radius: 6px }
+.edit-fields input:disabled { color: var(--muted) }
+#editError { color: #ffc078 }
+#cancelSection { margin-left: auto }
+#applySection { color: #0d2220; background: var(--green) }
+@media (max-width: 530px) {
+  .edit-fields { grid-template-columns: minmax(0, 1fr) }
+  #exportSong { margin-left: 0 }
+  #sectionDialog { padding: 14px }
+}
+#copySong { margin: 10px 0; padding: 0; border: none; color: var(--muted); font-size: 14px }
+#detached summary { color: var(--warn, #ffc078); overflow-wrap: anywhere }
+#detached textarea, #songText { display: block; width: 100%; background: #101923; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px }
+#removeSection[hidden] { display: none }

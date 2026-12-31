@@ -48,14 +48,42 @@
     </div>
     <div id="deck" hidden>
       <div class="label"><span id="current"></span><select id="jump" aria-label="Jump to section"></select></div>
+      <div class="edit-tools">
+        <button id="split"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v20M9 6H3v12h6m6 0h6V6h-6"/></svg>Split here</button>
+        <button id="editSection"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4-13 13-5 1zM14 6l4 4"/></svg>Edit section</button>
+        <button id="exportSong"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download song.json</button>
+      </div>
       <div class="timeline">
         <div id="sections"></div>
         <div id="lanes"></div>
         <div id="cursor"></div>
       </div>
       <input id="seek" aria-label="Song position" type="range" min="0" step=".01" value="0">
+      <details id="copySong">
+        <summary>Copy song.json manually</summary>
+        <p>Save the text as song.json beside the WAVs. Keep a backup of your original file.</p>
+        <textarea id="songText" aria-label="Song JSON" rows="6" readonly></textarea>
+      </details>
       <p id="routing">Check your device output before monitoring. Select music tracks to include them. Cue tracks stay silent.</p>
     </div>
+    <dialog id="sectionDialog" aria-labelledby="editorTitle">
+      <form id="sectionForm">
+        <h3 id="editorTitle">Edit section</h3>
+        <p id="editorContext"></p>
+        <div class="edit-fields">
+          <label>Section name<input id="sectionName" required autofocus placeholder="Chorus"></label>
+          <label>Start in seconds<input id="sectionTime" type="number" step="any" min="0" required></label>
+        </div>
+        <p id="editHint"></p>
+        <p id="editError" role="alert"></p>
+        <div class="edit-tools">
+          <button id="removeSection" type="button">Merge left</button>
+          <button id="cancelSection" type="button">Cancel</button>
+          <button id="applySection">Apply</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="detached" aria-live="polite"></div>
     <footer>Local rehearsal only · Files stay in this tab until you leave. Playback does not advance Presenter.</footer>
   </section>
 </main>
