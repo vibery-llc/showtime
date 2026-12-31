@@ -46,6 +46,35 @@ Supply distinct mono slots or ordered left/right pairs. Supported input widths a
 
 Run `python3 -B tools/test_board_listen.py` for offline synthetic tests.
 
+## Check channel roles in one local snapshot
+
+Assign each role once (music may repeat) to a distinct verified mono or stereo bus in the same successful listener JSON. Use only the taps you actually have. For the rehearsal patch try
+
+```sh
+python3 tools/mix_advice.py rehearsal.json --role-check program=stream --role-check music=track1 --role-check music=track2 --role-check click=click
+```
+
+Add `--role-check desktop=computer`, `--role-check guide=voice` or `--role-check iem=ears` only if your patch includes those example buses. A desktop feed and program both active in the window could compete. Repeat the passage off-air with desktop muted and listen to the final program. Concurrent activity alone cannot identify what reached the output. A cue input cannot establish its level in the in-ear mix.
+
+The output lists the mapped slots with their sample peaks and activity at the listener's −60 dBFS threshold. An unobservable role means the check has no mapped tap. For repeated stereo comparisons use the next section.
+
+For off-air isolation, verify the program return with music before and after testing. Capture a fresh window with **only** the selected cue playing. Even activity outside the named buses invalidates the test. A silent program return cannot establish isolation.
+
+```sh
+python3 tools/mix_advice.py cue.json --role-check program=stream --role-check click=click --only click
+python3 tools/mix_advice.py guide.json --role-check program=stream --role-check guide=voice --only guide
+```
+
+Use an ordinary listener snapshot for guide. Listener snapshots marked `click_only` require the first command's exact click and program assignments.
+
+## Interpret the waveform
+
+These measurements describe a 1–8 second window of audio at the mapped tap. Older JSON without waveform fields still supports level checks. No cue name, instrument or actual wiring is inferred.
+
+- For stereo pairs, `correlation` is the signed normalized dot product. It is null if either side is silent. `fold_down_loss_db` compares the RMS of the mono average (L + R)/2 with the stereo RMS, with loss capped at 120 dB and null for two silent channels. Identical sides lose 0 dB and unrelated sides typically lose about 3 dB. Loss of 10 dB or more warrants a mono listening check. Test a known centered signal before changing any polarity, timing or processing. A wide arrangement can have intentional cancellation.
+- For mono channels, `pulse_count` counts isolated peaks in 10 ms blocks separated by at least 50 ms below the detection threshold. Hits must reach −60 dBFS, one eighth of the loudest peak and four times the median block peak. After four hits, `median_interval_ms` estimates the spacing. `regularity` is one minus the worst relative interval deviation from that median, floored at zero. The click check prompts a retest below 0.8. Speech, percussion, rests and different subdivisions can fool the detector. Compare a known steady passage against the source.
+- A quiet input or an absent monitor tap cannot establish what anyone heard. A loud cue at a source cannot establish leakage. Test the intended output separately.
+
 ## Compare local snapshots
 
 Choose two or more independent 3–8 second windows of comparable program material from the same session and verified patch. Save each successful listener JSON object locally. Keep device names and paths private. For WAV input, use separate excerpts because each invocation starts at frame zero. For live readings, use one input and wait for each listener command to finish before starting the next. Supply results in chronological order. The comparison reads JSON only. It never opens a device, plays audio, contacts the mixer or uploads data.

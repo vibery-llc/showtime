@@ -54,6 +54,32 @@ class Capture(unittest.TestCase):
         self.assertTrue(compare(-37.8, -31.8))
         self.assertEqual(compare(-31.8, -37.799999), [])
 
+    def test_rehearsal_roles_cover_both_pairs_and_cadence(self):
+        buses = {"keys": {"channels": [1, 2]}, "band": {"channels": [3, 4]},
+                 "perc": {"channels": [5], "pulse_count": 8, "median_interval_ms": 790,
+                          "regularity": 0.99}}
+        row = {"channels": [{"channel": i, "peak_dbfs": -12} for i in range(1, 6)],
+               "buses": buses, "rate": 48000, "frames": 336000}
+        roles = ["music=keys", "music=band", "click=perc"]
+        result = mix_advice.check_roles(row, roles, None)
+        self.assertEqual([c["bus"] for c in result["channels"]], ["keys", "keys", "band", "band", "perc"])
+        self.assertIn("790 ms", " ".join(result["notes"]))
+        self.assertNotIn("uneven", " ".join(result["notes"]))
+        buses["perc"]["regularity"] = 0
+        self.assertIn("uneven", " ".join(mix_advice.check_roles(row, roles, None)["notes"]))
+        with self.assertRaises(ValueError):
+            mix_advice.check_roles(row, roles + ["music=keys"], None)
+
+    def test_program_mono_loss_has_actionable_retest(self):
+        row = {"channels": [{"channel": i, "peak_dbfs": -12} for i in (1, 2)],
+               "buses": {"lr": {"channels": [1, 2], "correlation": -1, "fold_down_loss_db": 120}},
+               "rate": 48000, "frames": 144000}
+        def notes():
+            return " ".join(mix_advice.check_roles(row, ["program=lr"], None)["notes"])
+        self.assertIn("polarity", notes())
+        row["buses"]["lr"].update(correlation=1, fold_down_loss_db=0)
+        self.assertNotIn("polarity", notes())
+
     def test_bad_patch(self):
         for ids in ([0], [25], [True], [1, 1], [3, 2, 1], [6]):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
@@ -86,6 +112,41 @@ class Listening(unittest.TestCase):
             out.setparams((4, 2, 48000, 0, "NONE", "NONE"))
             out.writeframes(period * 3000)
         return self.read("--board", "avantis", "--patch", str(self.patch), "--seconds", "3")
+
+    def check_roles(self, tones, *args, error=False):
+        self.patch.write_text('{"channels":4,"rate":48000,"buses":{"aux":[1],"cue":[3],"lr":[2,4]}}')
+        fixture(self.wav, 4, tones)
+        row = self.read("--board", "avantis", "--patch", str(self.patch))
+        snapshot = self.wav.with_suffix(".snapshot")
+        snapshot.write_text(json.dumps(row))
+        run = subprocess.run([sys.executable, "-B", mix_advice.__file__, snapshot, *args],
+                             text=True, capture_output=True)
+        self.assertEqual(run.returncode, int(error), run.stdout + run.stderr)
+        self.assertNotIn(str(self.wav), run.stdout)
+        return json.loads(run.stdout)
+
+    def test_desktop_alongside_program_and_retest(self):
+        args = ("--role-check", "desktop=aux", "--role-check", "program=lr")
+        result = self.check_roles({1: 200, 2: 440, 4: 440}, *args)
+        notes = " ".join(result["notes"])
+        self.assertIn("competing", notes)
+        self.assertIn("guide unobservable", notes)
+        self.assertIn("iem unobservable", notes)
+        self.assertEqual([c["channel"] for c in result["channels"]], [1, 2, 4])
+        self.assertNotIn("competing", " ".join(self.check_roles({2: 440, 4: 440}, *args)["notes"]))
+        self.assertNotIn("competing", " ".join(self.check_roles({1: 200}, *args)["notes"]))
+
+    def test_cue_checks_require_exclusive_source_and_program_tap(self):
+        for role in ("click", "guide"):
+            args = ("--role-check", role + "=cue", "--only", role)
+            self.assertIn("program", self.check_roles({3: 440}, *args, error=True)["error"])
+            args += ("--role-check", "program=lr")
+            for tones in ({4: 440}, {1: 200, 3: 440}):
+                self.assertIn(role, self.check_roles(tones, *args, error=True)["error"])
+            quiet = self.check_roles({3: 440}, *args)
+            self.assertIn("cannot prove isolation", " ".join(quiet["notes"]))
+            detected = self.check_roles({3: 440, 4: 440}, *args)
+            self.assertIn("program signal detected", " ".join(detected["notes"]))
 
     def test_stream_advice_and_retest(self):
         def compare(a, b):
