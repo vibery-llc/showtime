@@ -146,10 +146,15 @@ static WindowKey frontWindow(pid_t pid) {
     NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
     NSNumber *status = attachments.firstObject[SCStreamFrameInfoStatus];
     if (!status || status.integerValue == SCFrameStatusIdle) return;
+    if (status.integerValue == SCFrameStatusStopped) {
+        [self removeStream:stream];
+        return;
+    }
+    BOOL hasPixels = status.integerValue == SCFrameStatusStarted || status.integerValue == SCFrameStatusComplete;
     for (STFeed *feed in _feeds) {
         if (feed.stream != stream) continue;
         CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
-        feed.pixelBuffer = status.integerValue == SCFrameStatusComplete && image
+        feed.pixelBuffer = hasPixels && image
             && CVPixelBufferGetWidth(image) == 1920 && CVPixelBufferGetHeight(image) == 1080
             && CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA ? (__bridge id)image : nil;
         if (!_loggedFrame && feed.pixelBuffer) {
