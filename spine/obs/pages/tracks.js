@@ -42,18 +42,7 @@
   }
 
   // Keep each occurrence's original audio range, even after removing another repeat.
-  function align(source, plan, previous = []) {
-    // Keep the unchanged prefix and suffix when Presenter inserts or cuts a repeat.
-    const preferred = [];
-    let first = 0;
-    while (first < previous.length && previous[first].section === plan.order[first]) {
-      preferred[first] = previous[first].from;
-      first++;
-    }
-    for (let i = plan.order.length - 1, j = previous.length - 1;
-      i >= first && j >= first && previous[j].section === plan.order[i]; i--, j--)
-      preferred[i] = previous[j].from;
-    const reserved = new Set(preferred);
+  function align(source, plan) {
     const used = new Map();
     let at = 0;
     return plan.labels.map((label, i) => {
@@ -62,9 +51,7 @@
       if (!matches.length) throw Error('Missing audio for “' + label + '”. Match the section names before locking.');
       const occurrence = used.get(name) || 0;
       used.set(name, occurrence + 1);
-      const clip = matches[plan.repeats[i] % matches.length] || matches.find(p => p.at === preferred[i]) ||
-        matches.find(p => !reserved.has(p.at)) || matches[occurrence % matches.length];
-      reserved.add(clip.at);
+      const clip = matches[(plan.repeats[i] ?? occurrence) % matches.length];
       const part = { ...clip, label, section: plan.order[i], at, from: clip.at, end: at + (clip.end - clip.at) };
       at = part.end;
       return part;
@@ -114,7 +101,7 @@
     try {
       const position = partAt(offset);
       const parts = align(song.parts, plan);
-      const target = parts.find(p => p.from === position.at);
+      const target = offset > 0 && parts.find(p => p.from === position.at);
       link = { plan, source: song.parts, last: -1 };
       installOrder(plan, parts);
       if (target) seek(target.at);
@@ -130,14 +117,18 @@
     return sections(parts, link ? link.source.at(-1).end : song.duration);
   }
 
-  function refreshLink(state, previous = song.parts) {
+  function nameTaken(from, to) {
+    return family(from) !== family(to) && link.source.some(p => family(p.label) === family(to));
+  }
+
+  function refreshLink(state) {
     const plan = arrangement(state);
     const old = link.plan;
     if (!plan || plan.songId !== old.songId || plan.key !== old.key) {
       unlock('Presenter changed the song or key. Check the set before locking again.');
       return;
     }
-    if (same(old, plan) && previous === song.parts) return;
+    if (same(old, plan)) return;
     $('sectionDialog').close();
     const replacements = new Map();
     // Reordering blocks in the words editor changes indices, not recording labels.
@@ -151,12 +142,16 @@
         unlock('Presenter changed multiple sections. Check recording names before locking again.');
         return;
       }
+      if (nameTaken(gone[0], added[0])) {
+        unlock('Presenter used an existing recording name. Check the markers before linking.');
+        return;
+      }
       replacements.set(family(gone[0]), added[0]);
     }
     const parts = link.source.map(p => ({...p.marker, label: replacements.get(family(p.label)) || p.label}));
     const text = manifest(parts);
     if (new Blob([text]).size > manifestLimit) throw Error('Updated song.json exceeds 1 MB.');
-    const aligned = align(sections(parts, link.source.at(-1).end), plan, previous);
+    const aligned = align(sections(parts, link.source.at(-1).end), plan);
     if (replacements.size) link.source = saveRecording(parts, text);
     installOrder(plan, aligned);
     $('notice').textContent = 'Presenter arrangement updated. Check the sections before playing.';
@@ -187,7 +182,7 @@
         places: clips.map(p => song.parts.indexOf(p)), recordingRepeats: link.plan.repeats });
       if (link !== current) return;
       presenter = state;
-      refreshLink(state, clips);
+      refreshLink(state);
       if (link) seek(song.parts[Math.min(index + direction, song.parts.length - 1)].at);
     } catch (e) { if (link === current) $('notice').textContent = e.message; }
     finally { editing = false; $('deck').inert = loading; showLink(); }
@@ -691,6 +686,10 @@
       }
       if (link) {
         if (editing || remove || split) return;
+        if (nameTaken(part.label, label)) {
+          $('editError').textContent = 'That name already belongs to another recording section.';
+          return;
+        }
         const current = link;
         editing = true;
         $('applySection').disabled = true;

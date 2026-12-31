@@ -428,7 +428,7 @@ test("an explicit Presenter lock follows the exact repeat and shared rename", as
 
 test("Presenter reflow keeps the repeat, service removal skips its audio and remaps cues", async ({page}) => {
   const names = ["Verse 1","Chorus","Bridge"];
-  let order = [0,1,2,1], rev = 1;
+  let order = [2,0,1,1], rev = 1;
   const changes: any[] = [];
   await page.route("**/api/presenter", async route => {
     if (route.request().method() === "POST") {
@@ -447,6 +447,7 @@ test("Presenter reflow keeps the repeat, service removal skips its audio and rem
     markers:["Verse 1","Chorus","Bridge","Chorus"].map((label,i)=>({label,at:[0,1,2.5,3.5][i]}))
   })) }]);
   await page.locator("#lock").click({timeout:1800});
+  await expect(page.locator("#elapsed")).toHaveText("0:00", {timeout:900});
   order = [0,2,1];
   rev++;
   await expect(page.locator("#jump option")).toHaveCount(3);

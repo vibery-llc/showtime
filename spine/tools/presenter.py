@@ -2087,7 +2087,6 @@ def do_service_add(self, asked, cues):
             order = (self.songs[song_id].get("arrangements") or {}).get(name)
             if order is None:
                 raise PresenterError(f'The song has no arrangement called "{name}".')
-            item.pop("recordingRepeats", None)
             item.update(order=order, arrangement=name)
     elif kind == "text":
         title = asked.get("title", "")
@@ -2156,10 +2155,48 @@ def _check_text_version(item, asked):
         raise PresenterError("The text changed. Reopen the item and try again.")
 
 
+def _typed_repeats(item, song, text):
+    """Match the unchanged ends first, then moved sections in recording order."""
+    before = resolve_order(dict(song, order=item.get("order") or song.get("order", "")))
+    after = resolve_order(dict(song, order=text))
+    previous = item.get("recordingRepeats") or [before[:i].count(n) for i, n in enumerate(before)]
+    places = [None] * len(after)
+    start = 0
+    while start < min(len(before), len(after)) and before[start] == after[start]:
+        places[start] = start
+        start += 1
+    i, j = len(before) - 1, len(after) - 1
+    while min(i, j) >= start and before[i] == after[j]:
+        places[j] = i
+        i, j = i - 1, j - 1
+    remaining = list(range(start, i + 1))
+    for k in range(start, j + 1):
+        for place in remaining:
+            if before[place] == after[k]:
+                remaining.remove(place)
+                places[k] = place
+                break
+    return _recording_repeats(after, places, previous)
+
+
+def _recording_repeats(indexes, places, previous):
+    repeats = [previous[pos] if pos is not None else None for pos in places]
+    for i, section in enumerate(indexes):
+        if repeats[i] is None:
+            used = {n for n, index in zip(repeats, indexes) if index == section}
+            repeats[i] = next(n for n in range(len(used) + 1) if n not in used)
+    return repeats
+
+
 def do_service_update(self, asked, cues):
     item = self._item(_need_id(asked))
     if item is None:
         raise PresenterError("That item is no longer in the service.")
+    arranging = item["type"] == "song" and ("order" in asked or "arrangement" in asked)
+    if arranging:
+        if self.live["itemId"] == item["id"] and self.live.get("tracks") and self.live["showing"]:
+            raise PresenterError("Clear the song before changing its order.")
+        original, item = item, dict(item)
     editing = item["type"] == "text" and any(k in asked for k in ("title", "text", "style", "look"))
     if editing:
         _check_text_version(item, asked)
@@ -2197,7 +2234,14 @@ def do_service_update(self, asked, cues):
         song = self.songs.get(item["songId"])
         if song and asked["order"].strip():
             song_slides(dict(song, order=asked["order"]), self.settings["linesPerSlide"])   # a missing section or too many slides is refused
-        item.pop("recordingRepeats", None)
+            try:
+                repeats = _typed_repeats(item, song, asked["order"].strip())
+            except PresenterError:  # repairing a stale order
+                item.pop("recordingRepeats", None)
+            else:
+                item["recordingRepeats"] = repeats
+        else:
+            item.pop("recordingRepeats", None)
         item["order"] = asked["order"].strip()
         item.pop("arrangement", None)
     if "arrangement" in asked:
@@ -2239,8 +2283,10 @@ def do_service_update(self, asked, cues):
     if "cue" in asked:
         item["cue"] = check_cue(asked["cue"])
     live = self.live
-    if editing:
+    if editing or arranging:
         self._replace_revision(original, item)
+        if arranging and live["itemId"] == item["id"]:
+            live["showing"] = False
         return
     if live["itemId"] == item["id"] and live["slide"] is not None and live["slide"] >= len(self._slides(item)):
         live.update(slide=None, showing=False)
@@ -2371,14 +2417,7 @@ def do_tracks_order(self, asked, cues):
         previous = saved or [order[:i].count(section) for i, section in enumerate(order)]
         if len(previous) != len(order):
             raise PresenterError("Reset the arrangement before changing the section positions.")
-        repeats = []
-        for pos, section in zip(places, indexes):
-            if pos is None:
-                used = {n for n, i in zip(repeats, indexes) if i == section}
-                repeats.append(next(n for n in range(len(used) + 1) if n not in used))
-            else:
-                repeats.append(previous[pos])
-        revision["recordingRepeats"] = repeats
+        revision["recordingRepeats"] = _recording_repeats(indexes, places, previous)
     song_slides(dict(song, order=revision["order"]), self.settings["linesPerSlide"])
     self._replace_revision(item, revision)
 

@@ -1864,8 +1864,14 @@ def tracks_sections(tmp):
     check(reloaded.songs[sid] == before and reloaded.state()["service"]["items"][0]["slides"] == changed["slides"],
           "the service order persists without changing the source song or saved arrangements")
 
+    restored.change({"command": "service.update", "id": other, "order": "V1 V1 B"})
+    check(P.Presenter(path)._item(other).get("recordingRepeats") == [0, 1, 1],
+          "a typed cut keeps the surviving second Bridge after reopening")
+
     restored.change(dict(take, rev=restored.rev, take=restored.live["take"],
                          parts=["Bridge", "Verse 1", "Bridge"]))
+    check(refused(lambda: restored.change({"command": "service.update", "id": item, "order": "V1 B"})),
+          "a typed cut cannot silently replace a linked lyric on air")
     restored.import_plan({"title": "Next", "items": []})
     check(not restored.state()["live"].get("tracks"), "replacing the service also releases Tracks ownership")
 
