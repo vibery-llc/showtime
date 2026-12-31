@@ -715,11 +715,12 @@
     act({ action: 'rundown.next', label: 'Next part', from: armed.from });
   });
   // A disabled control or a profile switch can drop focus back to the page.
-  // Never turn the operator's next rehearsal keystroke into a take. Resume
-  // panel shortcuts only after deliberate interaction outside the walkthrough.
-  var sharingKeys = false;
+  // Never turn a rehearsal or navigation keystroke into a take. Resume
+  // panel shortcuts only after deliberate interaction outside those controls.
+  var localControls = '.sharing, #showtime-bar';
+  var localKeys = false;
   function rememberSurface(e) {
-    sharingKeys = !!e.target.closest('.sharing');
+    localKeys = !!e.target.closest(localControls);
   }
   document.addEventListener('pointerdown', rememberSurface, true);
   document.addEventListener('focusin', rememberSurface, true);
@@ -727,7 +728,7 @@
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     // A held key can outlive its button and repeat on the global suggestion shortcut.
     if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
-    if (sharingKeys || e.target.closest('.sharing, #showtime-bar')) return;
+    if (localKeys || e.target.closest(localControls)) return;
     if (e.key === 'Enter' && suggestions[0] && !(e.target.tagName === 'BUTTON' && e.target !== document.body)) { e.preventDefault(); accept(suggestions[0]); }
     if (e.key === 'Escape' && suggestions[0]) dismiss(suggestions[0]);
   });

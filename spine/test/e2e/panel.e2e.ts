@@ -577,6 +577,15 @@ test("Enter stays in sharing rehearsal and station navigation with a pending sce
   await page.keyboard.press("Enter");
   await expect(offer).toBeVisible({ timeout: 1000 });
   expect(writes).toEqual([]);
+  // Switching to Home can also hide a focused Tracks link.
+  await profile.selectOption("venue");
+  const tracks = page.locator("a[data-station=tracks]");
+  await tracks.focus();
+  await expect(tracks).toBeFocused();
+  await profile.selectOption("home");
+  await expect(tracks).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(offer).toBeVisible({ timeout: 1000 });
   await page.locator("a[data-station=status]").press("Enter");
   await expect(page).toHaveURL(/status\.html/, { timeout: 2000 });
   expect(writes).toEqual([]);
