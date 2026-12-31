@@ -90,6 +90,20 @@ class Listening(unittest.TestCase):
         fixture(self.wav, 4, {})
         self.assertIn("No signal", self.read(*args, error=True)["error"])
 
+    def test_24_bit_peaks_straddling_signal_floor(self):
+        self.patch.write_text('{"channels":1,"rate":48000,"buses":{"click":[1]}}')
+        for peak, below in ((8385, True), (8389, False)):
+            with self.subTest(peak=peak):
+                period = b"".join(n.to_bytes(3, "little", signed=True) for n in (0, peak, 0, -peak))
+                with wave.open(str(self.wav), "wb") as out:
+                    out.setparams((1, 3, 48000, 0, "NONE", "NONE"))
+                    out.writeframes(period * 12000)
+                result = self.read("--board", "avantis", "--patch", str(self.patch), error=below)
+                if below:
+                    self.assertIn("No signal", result["error"])
+                else:
+                    self.assertGreater(result["channels"][0]["peak_dbfs"], -60)
+
     def test_duplicate_patch_keys_cannot_pass_click_only(self):
         fixture(self.wav, 4, {3: 1000})
         for key, patch in (

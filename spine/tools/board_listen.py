@@ -115,7 +115,8 @@ def measure(raw, width, rate, count):
         if not matches:
             raise ValueError("Missing ffmpeg astats or ebur128 reading")
         value = float(matches[-1])
-        return round(value, 2) if math.isfinite(value) else None
+        # Preserve FFmpeg precision across the -60 dBFS signal threshold.
+        return value if math.isfinite(value) else None
 
     loudness = metric(r"\n\s*I:")
     return {"peak_dbfs": metric("Peak level dB:"), "rms_dbfs": metric("RMS level dB:"),
